@@ -20,7 +20,7 @@ data class PlayerShip(
     var chassis: ShipChassis = ShipChassis.VANGUARD,
     var weapon: WeaponType = WeaponType.TWIN_PLASMA,
     var weaponTimer: Float = 0f,
-    val weaponMaxDuration: Float = 15f,
+    val weaponMaxDuration: Float = 8.5f,
     var wingmanTimer: Float = 0f,
     var fireCooldown: Float = 0f,
     var dashCooldown: Float = 0f,
@@ -120,9 +120,11 @@ data class Boss(
     var specialTimer: Float = 4.0f,
     var blinkTelegraphTimer: Float = 0f,
     var blinkTargetX: Float = WorldCoords.WORLD_W * 0.5f,
+    var shieldAbsorbCounter: Int = 0,
     var stunnedTimer: Float = 0f,
     var hitFlashTimer: Float = 0f
 ) {
+    val hasActiveTurretShield: Boolean get() = turrets.any { it.isAlive }
     val totalHp: Int get() = coreHp + turrets.sumOf { it.hp.coerceAtLeast(0) }
     val totalMaxHp: Int get() = maxCoreHp + turrets.sumOf { it.maxHp }
     val hpFraction: Float get() = if (totalMaxHp > 0) totalHp.toFloat() / totalMaxHp else 0f

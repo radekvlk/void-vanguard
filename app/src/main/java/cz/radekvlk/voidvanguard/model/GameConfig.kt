@@ -105,7 +105,7 @@ enum class WeaponType(
     val shortLabel: String,
     val accentColorArgb: Long
 ) {
-    TWIN_PLASMA("Twin Plasma", "PLASMA", 0xFF00F0FFL),
+    TWIN_PLASMA("Pulse Cannon", "PULSE", 0xFF00F0FFL),
     SPREAD_VULCAN("Spread Vulcan", "VULCAN", 0xFFFFB000L),
     PIERCING_RAILGUN("Piercing Railgun", "RAILGUN", 0xFF00FFAAL),
     HOMING_MISSILES("Homing Missiles", "SEEKER", 0xFFFF3DF0L)

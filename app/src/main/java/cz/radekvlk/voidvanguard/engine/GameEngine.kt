@@ -405,28 +405,23 @@ class GameEngine(
         when (player.weapon) {
             WeaponType.TWIN_PLASMA -> {
                 projectiles += Projectile(
-                    x = player.x - 11f, y = player.y - 20f,
-                    vx = 0f, vy = -960f,
+                    x = player.x, y = player.y - 22f,
+                    vx = 0f, vy = -980f,
                     fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 1, radius = 5f
                 )
-                projectiles += Projectile(
-                    x = player.x + 11f, y = player.y - 20f,
-                    vx = 0f, vy = -960f,
-                    fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 1, radius = 5f
-                )
-                player.fireCooldown = 0.21f / rateBoost
+                player.fireCooldown = 0.24f / rateBoost
                 emitSound(SoundEvent.FIRE_PLASMA)
             }
             WeaponType.SPREAD_VULCAN -> {
-                val angles = listOf(-0.24f, -0.09f, 0.09f, 0.24f)
+                val angles = listOf(-0.19f, 0f, 0.19f)
                 for (a in angles) {
                     projectiles += Projectile(
                         x = player.x, y = player.y - 22f,
-                        vx = sin(a) * 920f, vy = -cos(a) * 920f,
+                        vx = sin(a) * 900f, vy = -cos(a) * 900f,
                         fromPlayer = true, kind = ProjectileKind.PLAYER_SPREAD, damage = 1, radius = 4.5f
                     )
                 }
-                player.fireCooldown = 0.19f / rateBoost
+                player.fireCooldown = 0.25f / rateBoost
                 emitSound(SoundEvent.FIRE_SPREAD)
             }
             WeaponType.PIERCING_RAILGUN -> {
@@ -434,23 +429,23 @@ class GameEngine(
                     x = player.x, y = player.y - 26f,
                     vx = 0f, vy = -1420f,
                     fromPlayer = true, kind = ProjectileKind.PLAYER_RAILGUN,
-                    damage = 2, radius = 7f, pierceRemaining = 6
+                    damage = 2, radius = 7f, pierceRemaining = 4
                 )
-                player.fireCooldown = 0.34f / rateBoost
+                player.fireCooldown = 0.42f / rateBoost
                 emitSound(SoundEvent.FIRE_RAILGUN)
             }
             WeaponType.HOMING_MISSILES -> {
                 projectiles += Projectile(
                     x = player.x - 14f, y = player.y - 16f,
                     vx = -90f, vy = -660f,
-                    fromPlayer = true, kind = ProjectileKind.PLAYER_MISSILE, damage = 2, radius = 6f
+                    fromPlayer = true, kind = ProjectileKind.PLAYER_MISSILE, damage = 1, radius = 6f
                 )
                 projectiles += Projectile(
                     x = player.x + 14f, y = player.y - 16f,
                     vx = 90f, vy = -660f,
-                    fromPlayer = true, kind = ProjectileKind.PLAYER_MISSILE, damage = 2, radius = 6f
+                    fromPlayer = true, kind = ProjectileKind.PLAYER_MISSILE, damage = 1, radius = 6f
                 )
-                player.fireCooldown = 0.28f / rateBoost
+                player.fireCooldown = 0.34f / rateBoost
                 emitSound(SoundEvent.FIRE_MISSILE)
             }
         }
@@ -522,7 +517,7 @@ class GameEngine(
             b.stunnedTimer = 1.4f
             b.laserState = BossLaserState.IDLE
             b.laserTimer = 2.8f
-            damageBoss(b, b.x, b.y, 4)
+            damageBoss(b, b.x, b.y, 10, bypassShield = true)
         }
         flushDeferredMutations()
         showBanner("EMP NOVA DISCHARGED", 1.3f)
@@ -589,7 +584,7 @@ class GameEngine(
 
         if (edgeReached) {
             formationDir *= -1f
-            val dropY = 18f
+            val dropY = 24f
             for (e in enemies) {
                 e.homeY += dropY
                 if (e.state == EnemyState.FORMATION) {
@@ -631,8 +626,9 @@ class GameEngine(
                 EnemyState.FORMATION -> Unit
                 EnemyState.DIVING -> {
                     e.diveTime += dt
-                    e.y += 235f * dt
-                    e.x += sin(e.diveTime * 5.2f + e.divePhase) * 190f * dt
+                    e.y += 265f * dt
+                    val trackDx = (player.x - e.x).coerceIn(-120f, 120f)
+                    e.x += (sin(e.diveTime * 5.2f + e.divePhase) * 175f + trackDx * 1.15f) * dt
                     e.x = e.x.coerceIn(WorldCoords.ARENA_LEFT + 20f, WorldCoords.ARENA_RIGHT - 20f)
                     if (hypot(e.x - player.x, e.y - player.y) < e.type.radius + player.radius * 0.85f) {
                         damagePlayer()
@@ -679,15 +675,31 @@ class GameEngine(
             }
         }
 
-        // Enemy firing
+        // Enemy firing (multi-shooter volleys with partial player aiming)
         enemyFireTimer -= dt
         if (enemyFireTimer <= 0f && enemies.isNotEmpty()) {
-            enemyFireTimer = enemyFireInterval * (0.75f + rng.nextFloat() * 0.5f)
+            enemyFireTimer = enemyFireInterval * (0.72f + rng.nextFloat() * 0.48f)
             val shooters = enemies.filter { it.stunnedTimer <= 0f && it.y < WorldCoords.BUNKER_Y - 40f }
             if (shooters.isNotEmpty()) {
-                val shooter = shooters[rng.nextInt(shooters.size)]
-                shooter.fireTelegraphTimer = 0.22f
-                fireEnemyShot(shooter, aimed = shooter.type == EnemyType.WEAVER)
+                val volleyCount = when {
+                    sector >= 4 && waveInSector >= 3 -> 3
+                    sector >= 2 || waveInSector >= 2 -> 2
+                    else -> 1
+                }.coerceAtMost(shooters.size)
+                val pickedIndices = HashSet<Int>(volleyCount)
+                repeat(volleyCount) {
+                    var idx = rng.nextInt(shooters.size)
+                    var tries = 0
+                    while (idx in pickedIndices && tries < 4) {
+                        idx = rng.nextInt(shooters.size)
+                        tries++
+                    }
+                    pickedIndices.add(idx)
+                    val shooter = shooters[idx]
+                    shooter.fireTelegraphTimer = 0.22f
+                    val aimed = shooter.type == EnemyType.WEAVER || rng.nextFloat() < 0.35f
+                    fireEnemyShot(shooter, aimed = aimed)
+                }
             }
         }
     }
@@ -768,9 +780,9 @@ class GameEngine(
         // Turret fire
         for (t in b.turrets) {
             if (!t.isAlive) continue
-            t.fireTimer -= dt * (if (b.phase == 2) 1.35f else 1f)
+            t.fireTimer -= dt * (if (b.phase == 2) 1.4f else 1f)
             if (t.fireTimer <= 0f) {
-                t.fireTimer = 1.35f + rng.nextFloat() * 0.6f
+                t.fireTimer = 0.95f + rng.nextFloat() * 0.45f
                 val tx = b.x + t.offsetX
                 val ty = b.y + t.offsetY + 14f
                 val dx = player.x - tx
@@ -778,26 +790,26 @@ class GameEngine(
                 val dist = hypot(dx, dy)
                 projectiles += Projectile(
                     x = tx, y = ty,
-                    vx = (dx / dist) * 370f, vy = (dy / dist) * 370f,
+                    vx = (dx / dist) * 410f, vy = (dy / dist) * 410f,
                     fromPlayer = false, kind = ProjectileKind.BOSS_ORB, damage = 1, radius = 7f
                 )
             }
         }
 
         // Core radial barrage
-        b.barrageTimer -= dt * (if (b.phase == 2) 1.4f else 1f)
+        b.barrageTimer -= dt * (if (b.phase == 2) 1.45f else 1f)
         if (b.barrageTimer <= 0f) {
-            b.barrageTimer = if (b.archetype == BossArchetype.IRON_SCORPION) 1.85f else 2.2f
+            b.barrageTimer = if (b.archetype == BossArchetype.IRON_SCORPION) 1.5f else 1.75f
             val fan = when (b.archetype) {
-                BossArchetype.OMEGA_INVADER -> if (b.phase == 2) 7 else 5
-                else -> if (b.phase == 2) 5 else 3
+                BossArchetype.OMEGA_INVADER -> if (b.phase == 2) 9 else 7
+                else -> if (b.phase == 2) 7 else 5
             }
-            val spread = if (fan >= 7) 0.19f else 0.24f
+            val spread = if (fan >= 7) 0.18f else 0.22f
             for (i in 0 until fan) {
                 val angle = (i - (fan - 1) * 0.5f) * spread
                 projectiles += Projectile(
                     x = b.x, y = b.y + b.height * 0.45f,
-                    vx = sin(angle) * 380f, vy = cos(angle) * 380f,
+                    vx = sin(angle) * 405f, vy = cos(angle) * 405f,
                     fromPlayer = false, kind = ProjectileKind.BOSS_ORB, damage = 1, radius = 6.5f
                 )
             }
@@ -848,6 +860,29 @@ class GameEngine(
 
     private fun updateBossArchetypeSpecial(b: Boss, dt: Float) {
         when (b.archetype) {
+            BossArchetype.CYBER_KRAKEN -> {
+                b.specialTimer -= dt
+                if (b.specialTimer <= 0f) {
+                    b.specialTimer = if (b.phase == 2) 2.7f else 3.6f
+                    val dx = player.x - b.x
+                    val dy = (player.y - b.y).coerceAtLeast(160f)
+                    val baseAngle = atan2(dx, dy)
+                    for (offset in listOf(-0.26f, -0.09f, 0.09f, 0.26f)) {
+                        val a = baseAngle + offset
+                        projectiles += Projectile(
+                            x = b.x + sin(offset) * 58f,
+                            y = b.y + b.height * 0.52f,
+                            vx = sin(a) * 390f,
+                            vy = cos(a) * 390f,
+                            fromPlayer = false,
+                            kind = ProjectileKind.ENEMY_PLASMA,
+                            damage = 1,
+                            radius = 6f
+                        )
+                    }
+                    emitSound(SoundEvent.BOSS_WARNING)
+                }
+            }
             BossArchetype.HYDRA_CARRIER, BossArchetype.OMEGA_INVADER -> {
                 if (b.archetype == BossArchetype.OMEGA_INVADER && b.phase == 1) return
                 b.specialTimer -= dt
@@ -933,10 +968,8 @@ class GameEngine(
                 continue
             }
 
-            // Bunkers block enemy shots and non-railgun player shots?
-            // Design polish: enemy shots ALWAYS erode bunkers; player Railgun pierces cleanly over bunkers;
-            // player Plasma/Spread from beneath bunkers only hit bunkers if fired directly into top half,
-            // keeping classic tactical gaps without frustrating self-destruction when auto-firing.
+            // Enemy shots erode bunkers; player shots (except Piercing Railgun) also collide with own bunkers
+            // so players must maneuver into tactical gaps instead of camping directly beneath a bunker.
             if (!p.fromPlayer) {
                 var blockedByBunker = false
                 for (b in bunkers) {
@@ -960,6 +993,21 @@ class GameEngine(
                     continue
                 }
                 continue
+            }
+
+            if (p.kind != ProjectileKind.PLAYER_RAILGUN) {
+                var hitOwnBunker = false
+                for (b in bunkers) {
+                    if (b.hitTestAndErode(p.x, p.y, p.radius + 3.5f, 1)) {
+                        hitOwnBunker = true
+                        spawnBurst(p.x, p.y, 3, profile.selectedTheme.shieldNeonArgb, 85f)
+                        break
+                    }
+                }
+                if (hitOwnBunker) {
+                    it.remove()
+                    continue
+                }
             }
 
             // Player projectile vs UFO
@@ -1021,8 +1069,14 @@ class GameEngine(
                         if (t.hp <= 0) {
                             addScore(350)
                             spawnBurst(tx, ty, 18, profile.selectedTheme.bossNeonArgb, 280f)
-                            floatingTexts += FloatingText(tx, ty, "TURRET DOWN", 0.9f, 0.9f, profile.selectedTheme.bossNeonArgb)
-                            emitSound(SoundEvent.ENEMY_EXPLODE)
+                            if (!activeBoss.hasActiveTurretShield) {
+                                emitSound(SoundEvent.SHIELD_BREAK)
+                                showBanner("BOSS SHIELD DOWN — CORE EXPOSED!", 1.6f)
+                                floatingTexts += FloatingText(activeBoss.x, activeBoss.y + 18f, "CORE EXPOSED!", 1.1f, 1.1f, 0xFF00F0FFL)
+                            } else {
+                                floatingTexts += FloatingText(tx, ty, "TURRET DOWN", 0.9f, 0.9f, profile.selectedTheme.bossNeonArgb)
+                                emitSound(SoundEvent.ENEMY_EXPLODE)
+                            }
                         } else {
                             emitSound(SoundEvent.ENEMY_HIT)
                         }
@@ -1105,7 +1159,7 @@ class GameEngine(
         comboTimer = COMBO_WINDOW_SEC
         val pts = addScore(e.type.scoreValue)
         if (grantsEmpCharge) {
-            player.empCharge = (player.empCharge + 0.055f * profile.upgrades.empChargeMultiplier()).coerceAtMost(1f)
+            player.empCharge = (player.empCharge + 0.038f * profile.upgrades.empChargeMultiplier()).coerceAtMost(1f)
         }
         shakeTrauma = (shakeTrauma + 0.14f).coerceAtMost(1f)
 
@@ -1131,9 +1185,9 @@ class GameEngine(
             }
         }
 
-        // Drops: Star Core or Weapon Module
+        // Drops: Star Core or rarer Weapon Module (UFO remains primary weapon source)
         val roll = rng.nextFloat()
-        if (roll < 0.085f) {
+        if (roll < 0.034f) {
             val moduleTypes = listOf(
                 PowerUpType.WEAPON_SPREAD,
                 PowerUpType.WEAPON_RAILGUN,
@@ -1143,7 +1197,7 @@ class GameEngine(
             )
             val chosen = moduleTypes[rng.nextInt(moduleTypes.size)]
             powerUps += PowerUp(x = e.x, y = e.y, vy = 145f, type = chosen)
-        } else if (roll < 0.34f) {
+        } else if (roll < 0.28f) {
             powerUps += PowerUp(x = e.x, y = e.y, vy = 155f, type = PowerUpType.STAR_CORE, value = 3 + sector)
         }
     }
@@ -1166,12 +1220,21 @@ class GameEngine(
         powerUps += PowerUp(x = u.x + 18f, y = u.y, vy = 165f, type = PowerUpType.STAR_CORE, value = 12 + sector * 3)
     }
 
-    private fun damageBoss(b: Boss, hitX: Float, hitY: Float, damage: Int) {
-        val aliveTurrets = b.turrets.count { it.isAlive }
-        val effectiveDamage = if (aliveTurrets > 0) (damage / 2).coerceAtLeast(1) else damage
+    private fun damageBoss(b: Boss, hitX: Float, hitY: Float, damage: Int, bypassShield: Boolean = false) {
+        val effectiveDamage = if (b.hasActiveTurretShield && !bypassShield) {
+            b.shieldAbsorbCounter += 1
+            if (b.shieldAbsorbCounter % 3 != 0) {
+                emitSound(SoundEvent.SHIELD_BLOCK)
+                spawnBurst(hitX, hitY, 5, 0xFF00F0FFL, 140f)
+                return
+            }
+            1
+        } else {
+            damage
+        }
         b.coreHp = (b.coreHp - effectiveDamage).coerceAtLeast(0)
         b.hitFlashTimer = 0.1f
-        player.empCharge = (player.empCharge + 0.025f * profile.upgrades.empChargeMultiplier()).coerceAtMost(1f)
+        player.empCharge = (player.empCharge + 0.020f * profile.upgrades.empChargeMultiplier()).coerceAtMost(1f)
         spawnBurst(hitX, hitY, 5, profile.selectedTheme.bossNeonArgb, 150f)
 
         if (b.coreHp <= 0) {
@@ -1265,7 +1328,7 @@ class GameEngine(
                 floatingTexts += FloatingText(pu.x, pu.y - 10f, "SEEKERS ONLINE", 0.9f, 0.9f, pu.type.accentArgb)
             }
             PowerUpType.WINGMAN -> {
-                player.wingmanTimer = 16f
+                player.wingmanTimer = 10f
                 emitSound(SoundEvent.POWERUP)
                 emitHaptic(HapticEvent.POWERUP)
                 floatingTexts += FloatingText(pu.x, pu.y - 10f, "WINGMAN DRONES", 0.9f, 0.9f, pu.type.accentArgb)

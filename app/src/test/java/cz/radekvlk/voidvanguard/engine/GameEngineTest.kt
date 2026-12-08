@@ -210,4 +210,71 @@ class GameEngineTest {
         assertTrue(engine.enemies.none { it.id == 950 || it.id == 951 })
         assertEquals(2, engine.enemies.count { it.type == EnemyType.MINI_DRONE })
     }
+
+    @Test
+    fun `normal player plasma is blocked by own bunker while railgun pierces through`() {
+        val engine = GameEngine(Random(15))
+        engine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false))
+        val bunker = engine.bunkers.first()
+        val initialHpSum = bunker.cells.sum()
+
+        engine.projectiles += Projectile(
+            x = bunker.centerX, y = bunker.centerY + 8f, vx = 0f, vy = -800f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 1
+        )
+        engine.step(0.016f, PlayerInput())
+
+        assertTrue(bunker.cells.sum() < initialHpSum)
+        assertTrue(engine.projectiles.none { it.kind == ProjectileKind.PLAYER_PLASMA })
+
+        val afterPlasmaHpSum = bunker.cells.sum()
+        engine.projectiles += Projectile(
+            x = bunker.centerX, y = bunker.centerY + 8f, vx = 0f, vy = -800f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_RAILGUN, damage = 2, pierceRemaining = 4
+        )
+        engine.step(0.016f, PlayerInput())
+
+        assertEquals(afterPlasmaHpSum, bunker.cells.sum())
+        assertTrue(engine.projectiles.any { it.kind == ProjectileKind.PLAYER_RAILGUN })
+    }
+
+    @Test
+    fun `boss turret shield absorbs hits until turrets are destroyed and kraken fires tentacle wave`() {
+        val engine = GameEngine(Random(16))
+        engine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false))
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        val kraken = engine.boss!!
+        assertEquals(BossArchetype.CYBER_KRAKEN, kraken.archetype)
+        assertTrue(kraken.hasActiveTurretShield)
+
+        val startCore = kraken.coreHp
+        // First 2 hits against shielded core are absorbed while turrets live
+        repeat(2) {
+            engine.projectiles += Projectile(
+                x = kraken.x, y = kraken.y, vx = 0f, vy = -10f,
+                fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 1
+            )
+            engine.step(0.016f, PlayerInput())
+        }
+        assertEquals(startCore, kraken.coreHp)
+
+        // Trigger Kraken Tentacle Plasma Wave
+        kraken.specialTimer = 0.01f
+        engine.step(0.02f, PlayerInput())
+        assertTrue(engine.projectiles.count { !it.fromPlayer && it.kind == ProjectileKind.ENEMY_PLASMA } >= 4)
+
+        // Destroy turrets -> shield drops and core takes full damage
+        kraken.turrets.forEach { it.hp = 0 }
+        assertEquals(false, kraken.hasActiveTurretShield)
+        engine.projectiles += Projectile(
+            x = kraken.x, y = kraken.y, vx = 0f, vy = -10f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_RAILGUN, damage = 2
+        )
+        engine.step(0.016f, PlayerInput())
+        assertEquals(startCore - 2, kraken.coreHp)
+    }
 }

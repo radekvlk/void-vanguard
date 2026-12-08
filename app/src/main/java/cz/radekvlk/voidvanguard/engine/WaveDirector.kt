@@ -35,9 +35,9 @@ object WaveDirector {
             subtitle = "Cyber-Kraken Recon Grid",
             bossName = "CYBER KRAKEN",
             bossArchetype = BossArchetype.CYBER_KRAKEN,
-            baseMarchSpeed = 50f,
-            baseFireInterval = 1.12f,
-            baseDiveInterval = 5.0f
+            baseMarchSpeed = 64f,
+            baseFireInterval = 0.72f,
+            baseDiveInterval = 3.2f
         ),
         SectorDefinition(
             number = 2,
@@ -45,9 +45,9 @@ object WaveDirector {
             subtitle = "Shielded Phalanx Line",
             bossName = "IRON SCORPION",
             bossArchetype = BossArchetype.IRON_SCORPION,
-            baseMarchSpeed = 58f,
-            baseFireInterval = 0.96f,
-            baseDiveInterval = 4.3f
+            baseMarchSpeed = 72f,
+            baseFireInterval = 0.62f,
+            baseDiveInterval = 2.7f
         ),
         SectorDefinition(
             number = 3,
@@ -55,9 +55,9 @@ object WaveDirector {
             subtitle = "Recursive Drone Swarm",
             bossName = "HYDRA CARRIER",
             bossArchetype = BossArchetype.HYDRA_CARRIER,
-            baseMarchSpeed = 65f,
-            baseFireInterval = 0.85f,
-            baseDiveInterval = 3.7f
+            baseMarchSpeed = 80f,
+            baseFireInterval = 0.54f,
+            baseDiveInterval = 2.3f
         ),
         SectorDefinition(
             number = 4,
@@ -65,9 +65,9 @@ object WaveDirector {
             subtitle = "Phase Blink Interceptors",
             bossName = "QUANTUM PHANTOM",
             bossArchetype = BossArchetype.QUANTUM_PHANTOM,
-            baseMarchSpeed = 72f,
-            baseFireInterval = 0.75f,
-            baseDiveInterval = 3.2f
+            baseMarchSpeed = 89f,
+            baseFireInterval = 0.47f,
+            baseDiveInterval = 2.0f
         ),
         SectorDefinition(
             number = 5,
@@ -75,9 +75,9 @@ object WaveDirector {
             subtitle = "Sovereign Mothership Fleet",
             bossName = "OMEGA INVADER",
             bossArchetype = BossArchetype.OMEGA_INVADER,
-            baseMarchSpeed = 80f,
-            baseFireInterval = 0.65f,
-            baseDiveInterval = 2.8f
+            baseMarchSpeed = 98f,
+            baseFireInterval = 0.40f,
+            baseDiveInterval = 1.7f
         )
     )
 
@@ -95,8 +95,8 @@ object WaveDirector {
     ): WaveSpawn {
         val sector = sectorFor(sectorNumber)
         val endlessCycle = if (mode == GameMode.ENDLESS) ((totalWaveNumber - 1) / (5 * WAVES_PER_LEVEL)) else 0
-        val speedScale = 1f + (waveInSector - 1) * 0.08f + endlessCycle * 0.14f
-        val fireScale = (1f - (waveInSector - 1) * 0.06f - endlessCycle * 0.08f).coerceAtLeast(0.45f)
+        val speedScale = 1f + (waveInSector - 1) * 0.11f + endlessCycle * 0.16f
+        val fireScale = (1f - (waveInSector - 1) * 0.08f - endlessCycle * 0.08f).coerceAtLeast(0.42f)
 
         if (waveInSector == WAVES_PER_LEVEL) {
             val boss = buildBoss(sector, endlessCycle)
@@ -133,8 +133,9 @@ object WaveDirector {
                 val type = chooseEnemyType(sectorNumber, waveInSector, r, rows, c, cols)
                 val ex = startX + c * spacingX
                 val ey = WorldCoords.FORMATION_START_Y + r * spacingY
-                val hp = type.baseHp + if (endlessCycle > 0 && r == 0) 1 else 0
-                val shieldHp = if (type == EnemyType.AEGIS) 2 + endlessCycle else 0
+                val levelHpBonus = if (sectorNumber >= 2 && r == 0) 1 else 0
+                val hp = type.baseHp + levelHpBonus + if (endlessCycle > 0 && r <= 1) 1 else 0
+                val shieldHp = if (type == EnemyType.AEGIS) 3 + endlessCycle else 0
                 enemies += Enemy(
                     id = nextId(),
                     type = type,
@@ -157,7 +158,7 @@ object WaveDirector {
             boss = null,
             marchSpeed = sector.baseMarchSpeed * speedScale,
             enemyFireInterval = sector.baseFireInterval * fireScale,
-            diveInterval = (sector.baseDiveInterval * fireScale).coerceAtLeast(1.8f)
+            diveInterval = (sector.baseDiveInterval * fireScale).coerceAtLeast(1.4f)
         )
     }
 
@@ -172,8 +173,9 @@ object WaveDirector {
         val isEdge = col == 0 || col == cols - 1
         return when (sector) {
             1 -> when {
-                row == 0 && wave >= 2 -> EnemyType.STRIKER
+                row == 0 && wave >= 2 -> EnemyType.AEGIS
                 row <= 1 -> EnemyType.STRIKER
+                row == 2 && wave >= 3 -> EnemyType.STRIKER
                 else -> EnemyType.SCOUT
             }
             2 -> when {
@@ -205,33 +207,33 @@ object WaveDirector {
     }
 
     private fun buildBoss(sector: SectorDefinition, endlessCycle: Int): Boss {
-        val scale = 1f + (sector.number - 1) * 0.34f + endlessCycle * 0.55f
-        val coreHp = (34 * scale).toInt()
-        val turretHp = (12 * scale).toInt()
+        val scale = 1f + (sector.number - 1) * 0.36f + endlessCycle * 0.55f
+        val coreHp = (88 * scale).toInt()
+        val turretHp = (26 * scale).toInt()
 
         val turrets = when (sector.bossArchetype) {
             BossArchetype.CYBER_KRAKEN -> mutableListOf(
-                BossTurret(id = 1, offsetX = -102f, offsetY = 26f, hp = turretHp, maxHp = turretHp, fireTimer = 0.9f),
-                BossTurret(id = 2, offsetX = 102f, offsetY = 26f, hp = turretHp, maxHp = turretHp, fireTimer = 1.3f)
+                BossTurret(id = 1, offsetX = -102f, offsetY = 26f, hp = turretHp, maxHp = turretHp, fireTimer = 0.8f),
+                BossTurret(id = 2, offsetX = 102f, offsetY = 26f, hp = turretHp, maxHp = turretHp, fireTimer = 1.15f)
             )
             BossArchetype.IRON_SCORPION -> mutableListOf(
-                BossTurret(id = 1, offsetX = -114f, offsetY = 20f, hp = turretHp + 3, maxHp = turretHp + 3, fireTimer = 0.8f),
-                BossTurret(id = 2, offsetX = 114f, offsetY = 20f, hp = turretHp + 3, maxHp = turretHp + 3, fireTimer = 1.1f)
+                BossTurret(id = 1, offsetX = -114f, offsetY = 20f, hp = turretHp + 4, maxHp = turretHp + 4, fireTimer = 0.7f),
+                BossTurret(id = 2, offsetX = 114f, offsetY = 20f, hp = turretHp + 4, maxHp = turretHp + 4, fireTimer = 1.0f)
             )
             BossArchetype.HYDRA_CARRIER -> mutableListOf(
-                BossTurret(id = 1, offsetX = -110f, offsetY = 22f, hp = turretHp, maxHp = turretHp, fireTimer = 0.9f),
-                BossTurret(id = 2, offsetX = 0f, offsetY = 38f, hp = turretHp, maxHp = turretHp, fireTimer = 1.2f),
-                BossTurret(id = 3, offsetX = 110f, offsetY = 22f, hp = turretHp, maxHp = turretHp, fireTimer = 1.5f)
+                BossTurret(id = 1, offsetX = -110f, offsetY = 22f, hp = turretHp, maxHp = turretHp, fireTimer = 0.8f),
+                BossTurret(id = 2, offsetX = 0f, offsetY = 38f, hp = turretHp, maxHp = turretHp, fireTimer = 1.1f),
+                BossTurret(id = 3, offsetX = 110f, offsetY = 22f, hp = turretHp, maxHp = turretHp, fireTimer = 1.35f)
             )
             BossArchetype.QUANTUM_PHANTOM -> mutableListOf(
-                BossTurret(id = 1, offsetX = -96f, offsetY = 18f, hp = turretHp, maxHp = turretHp, fireTimer = 0.85f),
-                BossTurret(id = 2, offsetX = 96f, offsetY = 18f, hp = turretHp, maxHp = turretHp, fireTimer = 1.15f)
+                BossTurret(id = 1, offsetX = -96f, offsetY = 18f, hp = turretHp, maxHp = turretHp, fireTimer = 0.75f),
+                BossTurret(id = 2, offsetX = 96f, offsetY = 18f, hp = turretHp, maxHp = turretHp, fireTimer = 1.05f)
             )
             BossArchetype.OMEGA_INVADER -> mutableListOf(
-                BossTurret(id = 1, offsetX = -132f, offsetY = 20f, hp = turretHp, maxHp = turretHp, fireTimer = 0.8f),
-                BossTurret(id = 2, offsetX = -56f, offsetY = 38f, hp = turretHp, maxHp = turretHp, fireTimer = 1.1f),
-                BossTurret(id = 3, offsetX = 56f, offsetY = 38f, hp = turretHp, maxHp = turretHp, fireTimer = 1.4f),
-                BossTurret(id = 4, offsetX = 132f, offsetY = 20f, hp = turretHp, maxHp = turretHp, fireTimer = 1.7f)
+                BossTurret(id = 1, offsetX = -132f, offsetY = 20f, hp = turretHp, maxHp = turretHp, fireTimer = 0.7f),
+                BossTurret(id = 2, offsetX = -56f, offsetY = 38f, hp = turretHp, maxHp = turretHp, fireTimer = 0.95f),
+                BossTurret(id = 3, offsetX = 56f, offsetY = 38f, hp = turretHp, maxHp = turretHp, fireTimer = 1.2f),
+                BossTurret(id = 4, offsetX = 132f, offsetY = 20f, hp = turretHp, maxHp = turretHp, fireTimer = 1.45f)
             )
         }
 
@@ -242,7 +244,7 @@ object WaveDirector {
             sector = sector.number,
             name = sector.bossName,
             archetype = sector.bossArchetype,
-            vx = 110f + sector.number * 13f,
+            vx = 132f + sector.number * 16f,
             width = width,
             height = height,
             coreHp = coreHp,

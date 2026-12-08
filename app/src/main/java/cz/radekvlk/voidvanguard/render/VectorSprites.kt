@@ -341,6 +341,20 @@ class VectorSprites {
             BossArchetype.OMEGA_INVADER -> drawOmegaInvaderBoss(canvas, boss, cx, cy, scale, time, flash, stunned, enraged)
         }
 
+        // Protective core shield barrier while turrets are alive
+        if (boss.hasActiveTurretShield) {
+            val shieldRx = boss.width * 0.34f * scale
+            val shieldRy = boss.height * 0.62f * scale
+            val shieldAlpha = (100 + 60 * ((sin(time * 9f) + 1f) * 0.5f)).toInt()
+            rect.set(cx - shieldRx, cy - shieldRy, cx + shieldRx, cy + shieldRy)
+            glowPaint.color = withAlpha(0xFF00F0FF.toInt(), shieldAlpha / 2)
+            glowPaint.strokeWidth = 7f * scale
+            canvas.drawArc(rect, 15f, 150f, false, glowPaint)
+            strokePaint.color = withAlpha(0xFF00F0FF.toInt(), shieldAlpha)
+            strokePaint.strokeWidth = 2.4f * scale
+            canvas.drawArc(rect, 15f, 150f, false, strokePaint)
+        }
+
         // Draw destructible turrets consistently on top of every boss hull
         for (t in boss.turrets) {
             if (!t.isAlive) continue
