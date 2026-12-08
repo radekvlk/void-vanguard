@@ -30,16 +30,31 @@ class BunkerAndWaveTest {
     }
 
     @Test
-    fun `wave director builds wide formation and boss on wave 5`() {
+    fun `wave director builds wide formation and unique bosses on wave 4 of each level`() {
         var seq = 1
         val wave1 = WaveDirector.buildWave(GameMode.CAMPAIGN, 1, 1, 1) { seq++ }
         assertNull(wave1.boss)
         assertTrue(wave1.enemies.size >= 36)
 
-        val bossWave = WaveDirector.buildWave(GameMode.CAMPAIGN, 2, 5, 10) { seq++ }
-        assertNotNull(bossWave.boss)
-        assertTrue(bossWave.enemies.isEmpty())
-        assertEquals("AEGIS BASTION", bossWave.boss!!.name)
+        val expectedArchetypes = listOf(
+            BossArchetype.CYBER_KRAKEN,
+            BossArchetype.IRON_SCORPION,
+            BossArchetype.HYDRA_CARRIER,
+            BossArchetype.QUANTUM_PHANTOM,
+            BossArchetype.OMEGA_INVADER
+        )
+        expectedArchetypes.forEachIndexed { idx, expected ->
+            val level = idx + 1
+            val bossWave = WaveDirector.buildWave(
+                GameMode.CAMPAIGN,
+                level,
+                WaveDirector.WAVES_PER_LEVEL,
+                level * WaveDirector.WAVES_PER_LEVEL
+            ) { seq++ }
+            assertNotNull(bossWave.boss)
+            assertTrue(bossWave.enemies.isEmpty())
+            assertEquals(expected, bossWave.boss!!.archetype)
+        }
     }
 
     @Test

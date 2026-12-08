@@ -36,9 +36,9 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             ?.let { runCatching { VisualTheme.valueOf(it) }.getOrNull() }
             ?: VisualTheme.CYBER_CYAN
 
-        val layoutMode = prefs.getString(KEY_CONTROL_LAYOUT, ControlLayoutMode.COCKPIT.name)
+        val layoutMode = prefs.getString(KEY_CONTROL_LAYOUT, ControlLayoutMode.FULL_BLEED.name)
             ?.let { runCatching { ControlLayoutMode.valueOf(it) }.getOrNull() }
-            ?: ControlLayoutMode.COCKPIT
+            ?: ControlLayoutMode.FULL_BLEED
 
         return PlayerProfile(
             starCores = prefs.getInt(KEY_STAR_CORES, 0).coerceAtLeast(0),
@@ -57,6 +57,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
                 coreMagnet = prefs.getInt(KEY_UPG_MAGNET, 0).coerceIn(0, 5)
             ),
             autoFireEnabled = prefs.getBoolean(KEY_AUTO_FIRE, true),
+            leftThumbMove = prefs.getBoolean(KEY_LEFT_THUMB_MOVE, false),
             controlLayoutMode = layoutMode,
             dragSensitivity = prefs.getFloat(KEY_DRAG_SENSITIVITY, 1.15f).coerceIn(0.6f, 2.2f),
             hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
@@ -81,6 +82,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             .putInt(KEY_UPG_BUNKER, profile.upgrades.bunkerArmor)
             .putInt(KEY_UPG_MAGNET, profile.upgrades.coreMagnet)
             .putBoolean(KEY_AUTO_FIRE, profile.autoFireEnabled)
+            .putBoolean(KEY_LEFT_THUMB_MOVE, profile.leftThumbMove)
             .putString(KEY_CONTROL_LAYOUT, profile.controlLayoutMode.name)
             .putFloat(KEY_DRAG_SENSITIVITY, profile.dragSensitivity)
             .putBoolean(KEY_HAPTICS, profile.hapticsEnabled)
@@ -105,6 +107,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
         private const val KEY_UPG_BUNKER = "upg_bunker"
         private const val KEY_UPG_MAGNET = "upg_magnet"
         private const val KEY_AUTO_FIRE = "auto_fire"
+        private const val KEY_LEFT_THUMB_MOVE = "left_thumb_move"
         private const val KEY_CONTROL_LAYOUT = "control_layout"
         private const val KEY_DRAG_SENSITIVITY = "drag_sensitivity"
         private const val KEY_HAPTICS = "haptics"

@@ -61,22 +61,22 @@ fun GamePhaseOverlay(
     when (hud.phase) {
         GamePhase.PAUSED -> {
             title = "SYSTEM PAUSED"
-            subtitle = "SECTOR ${hud.sector} • WAVE ${hud.waveInSector}"
+            subtitle = "LEVEL ${hud.sector} • WAVE ${hud.waveInSector}/${hud.wavesPerLevel}"
             accent = colors.primary
         }
         GamePhase.SECTOR_CLEAR -> {
-            title = "SECTOR ${hud.sector} CLEARED"
-            subtitle = "BUNKERS REPAIRED • PREPARE FOR SECTOR ${hud.sector + 1}"
+            title = "LEVEL ${hud.sector} COMPLETE"
+            subtitle = "BOSS DEFEATED • BUNKERS REPAIRED"
             accent = colors.shield
         }
         GamePhase.VICTORY -> {
-            title = "VOID SOVEREIGN DEFEATED"
-            subtitle = "ALL 5 SECTORS LIBERATED"
+            title = "OMEGA INVADER DEFEATED"
+            subtitle = "ALL 5 LEVELS CONQUERED"
             accent = colors.shield
         }
         GamePhase.GAME_OVER -> {
             title = "HULL BREACH"
-            subtitle = "FINAL TELEMETRY • SECTOR ${hud.sector} WAVE ${hud.waveInSector}"
+            subtitle = "LEVEL ${hud.sector} • WAVE ${hud.waveInSector}"
             accent = colors.danger
         }
         else -> return
@@ -145,7 +145,7 @@ fun GamePhaseOverlay(
                         NeonActionButton("EXIT TO COMMAND", colors.danger, onExitToTitle, Modifier.fillMaxWidth())
                     }
                     GamePhase.SECTOR_CLEAR -> {
-                        NeonActionButton("LAUNCH SECTOR ${hud.sector + 1}", colors.shield, onNextSector, Modifier.fillMaxWidth())
+                        NeonActionButton("LAUNCH LEVEL ${hud.sector + 1}", colors.shield, onNextSector, Modifier.fillMaxWidth())
                         Spacer(modifier = Modifier.height(10.dp))
                         NeonActionButton("EXIT TO COMMAND", colors.primary, onExitToTitle, Modifier.fillMaxWidth())
                     }
@@ -234,16 +234,12 @@ fun SettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Tactical Cockpit Layout",
-                    subtitle = "Unfolded side wings keep thumbs outside the arena",
-                    checked = profile.controlLayoutMode == ControlLayoutMode.COCKPIT,
+                    title = "Swap Thumb Controls",
+                    subtitle = "OFF = Right thumb moves, Left thumb taps DASH/EMP",
+                    checked = profile.leftThumbMove,
                     colors = colors,
-                    onCheckedChange = { isCockpit ->
-                        onUpdateProfile(
-                            profile.copy(
-                                controlLayoutMode = if (isCockpit) ControlLayoutMode.COCKPIT else ControlLayoutMode.FULL_BLEED
-                            )
-                        )
+                    onCheckedChange = { leftMove ->
+                        onUpdateProfile(profile.copy(leftThumbMove = leftMove))
                     }
                 )
 

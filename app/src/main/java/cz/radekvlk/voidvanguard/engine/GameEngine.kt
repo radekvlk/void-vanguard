@@ -197,6 +197,7 @@ class GameEngine(
             sector = sector,
             sectorName = sectorName,
             waveInSector = waveInSector,
+            wavesPerLevel = WaveDirector.WAVES_PER_LEVEL,
             totalWave = totalWave,
             score = score,
             bestScore = maxOf(bestScoreAtRunStart, score),
@@ -304,10 +305,10 @@ class GameEngine(
         projectiles.clear()
 
         if (boss != null) {
-            showBanner("WARNING: ${boss!!.name}", 2.6f)
+            showBanner("LEVEL $sector BOSS: ${boss!!.name}", 2.6f)
             emitSound(SoundEvent.BOSS_WARNING)
         } else {
-            showBanner("SECTOR $sector  •  WAVE $waveInSector", 1.8f)
+            showBanner("LEVEL $sector  •  WAVE $waveInSector", 1.8f)
         }
     }
 
@@ -778,9 +779,12 @@ class GameEngine(
         // Core radial barrage
         b.barrageTimer -= dt * (if (b.phase == 2) 1.4f else 1f)
         if (b.barrageTimer <= 0f) {
-            b.barrageTimer = 2.2f
-            val fan = if (b.phase == 2) 5 else 3
-            val spread = 0.24f
+            b.barrageTimer = if (b.archetype == BossArchetype.IRON_SCORPION) 1.85f else 2.2f
+            val fan = when (b.archetype) {
+                BossArchetype.OMEGA_INVADER -> if (b.phase == 2) 7 else 5
+                else -> if (b.phase == 2) 5 else 3
+            }
+            val spread = if (fan >= 7) 0.19f else 0.24f
             for (i in 0 until fan) {
                 val angle = (i - (fan - 1) * 0.5f) * spread
                 projectiles += Projectile(
@@ -790,6 +794,9 @@ class GameEngine(
                 )
             }
         }
+
+        // Boss archetype signature mechanics
+        updateBossArchetypeSpecial(b, dt)
 
         // Telegraphed sweeping laser
         b.laserTimer -= dt
@@ -824,9 +831,73 @@ class GameEngine(
                 }
                 if (b.laserTimer <= 0f) {
                     b.laserState = BossLaserState.IDLE
-                    b.laserTimer = if (b.phase == 2) 3.4f else 4.6f
+                    val baseCd = if (b.archetype == BossArchetype.IRON_SCORPION) 3.4f else 4.5f
+                    b.laserTimer = if (b.phase == 2) baseCd * 0.74f else baseCd
                 }
             }
+        }
+    }
+
+    private fun updateBossArchetypeSpecial(b: Boss, dt: Float) {
+        when (b.archetype) {
+            BossArchetype.HYDRA_CARRIER, BossArchetype.OMEGA_INVADER -> {
+                if (b.archetype == BossArchetype.OMEGA_INVADER && b.phase == 1) return
+                b.specialTimer -= dt
+                if (b.specialTimer <= 0f) {
+                    b.specialTimer = if (b.phase == 2) 4.4f else 5.6f
+                    if (enemies.size < 6) {
+                        for (dir in listOf(-1f, 1f)) {
+                            enemies += Enemy(
+                                id = ++entityIdSeq,
+                                type = EnemyType.MINI_DRONE,
+                                x = (b.x + dir * 70f).coerceIn(WorldCoords.ARENA_LEFT + 28f, WorldCoords.ARENA_RIGHT - 28f),
+                                y = b.y + b.height * 0.48f,
+                                homeX = b.x + dir * 70f,
+                                homeY = b.y + 80f,
+                                hp = 1,
+                                maxHp = 1,
+                                state = EnemyState.DIVING,
+                                divePhase = if (dir > 0f) 0f else 3.14f
+                            )
+                        }
+                    }
+                }
+            }
+            BossArchetype.QUANTUM_PHANTOM -> {
+                if (b.blinkTelegraphTimer > 0f) {
+                    b.blinkTelegraphTimer -= dt
+                    if (b.blinkTelegraphTimer <= 0f) {
+                        spawnBurst(b.x, b.y, 18, profile.selectedTheme.bossNeonArgb, 260f)
+                        b.x = b.blinkTargetX
+                        spawnBurst(b.x, b.y, 18, profile.selectedTheme.primaryNeonArgb, 260f)
+                        for (offset in listOf(-0.22f, 0f, 0.22f)) {
+                            val dx = player.x - b.x
+                            val dy = (player.y - b.y).coerceAtLeast(150f)
+                            val baseAngle = atan2(dx, dy) + offset
+                            projectiles += Projectile(
+                                x = b.x, y = b.y + b.height * 0.45f,
+                                vx = sin(baseAngle) * 410f, vy = cos(baseAngle) * 410f,
+                                fromPlayer = false, kind = ProjectileKind.BOSS_ORB, damage = 1, radius = 6.5f
+                            )
+                        }
+                    }
+                } else {
+                    b.specialTimer -= dt
+                    if (b.specialTimer <= 0f && b.laserState == BossLaserState.IDLE) {
+                        b.specialTimer = if (b.phase == 2) 3.4f else 4.8f
+                        b.blinkTelegraphTimer = 0.72f
+                        val halfW = b.width * 0.5f + 32f
+                        val minX = WorldCoords.ARENA_LEFT + halfW
+                        val maxX = WorldCoords.ARENA_RIGHT - halfW
+                        b.blinkTargetX = if (b.x > WorldCoords.WORLD_W * 0.5f) {
+                            minX + rng.nextFloat() * 180f
+                        } else {
+                            maxX - rng.nextFloat() * 180f
+                        }.coerceIn(minX, maxX)
+                    }
+                }
+            }
+            else -> Unit
         }
     }
 
@@ -1110,6 +1181,7 @@ class GameEngine(
             floatingTexts += FloatingText(b.x, b.y, "${b.name} DESTROYED +$pts", 1.4f, 1.4f, 0xFFFFE066L)
             runStarCores += 35 + sector * 15
             boss = null
+            enemies.removeAll { it.type == EnemyType.MINI_DRONE }
             projectiles.removeAll { !it.fromPlayer }
         } else {
             emitSound(SoundEvent.ENEMY_HIT)
@@ -1210,7 +1282,7 @@ class GameEngine(
     private fun checkWaveCompletion() {
         if (enemies.isNotEmpty() || boss != null || pendingNextWave) return
         emitSound(SoundEvent.WAVE_CLEAR)
-        if (waveInSector < 5) {
+        if (waveInSector < WaveDirector.WAVES_PER_LEVEL) {
             pendingNextWave = true
             waveTransitionTimer = 1.15f
             showBanner("WAVE $waveInSector CLEARED", 1.1f)

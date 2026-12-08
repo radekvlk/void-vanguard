@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,20 +38,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import cz.radekvlk.voidvanguard.audio.SynthAudioEngine
 import cz.radekvlk.voidvanguard.engine.GameEngine
 import cz.radekvlk.voidvanguard.haptics.HapticController
-import cz.radekvlk.voidvanguard.model.ControlLayoutMode
 import cz.radekvlk.voidvanguard.model.FoldLayoutInfo
 import cz.radekvlk.voidvanguard.model.FoldPosture
 import cz.radekvlk.voidvanguard.model.GamePhase
@@ -58,9 +61,11 @@ import cz.radekvlk.voidvanguard.model.HudSnapshot
 import cz.radekvlk.voidvanguard.model.PlayerProfile
 import cz.radekvlk.voidvanguard.model.WeaponType
 import cz.radekvlk.voidvanguard.render.GameCanvasView
+import cz.radekvlk.voidvanguard.render.VectorSprites
 import cz.radekvlk.voidvanguard.ui.theme.NeonPanel
 import cz.radekvlk.voidvanguard.ui.theme.VoidColors
 import cz.radekvlk.voidvanguard.ui.theme.toVoidColors
+import kotlin.math.abs
 
 @Composable
 fun CockpitGameScreen(
@@ -100,9 +105,7 @@ fun CockpitGameScreen(
         engine.updateProfile(profile)
         audioEngine.enabled = profile.sfxEnabled
         hapticController.enabled = profile.hapticsEnabled
-        canvasView.directTouchDragEnabled =
-            foldInfo.posture == FoldPosture.UNFOLDED_WIDE &&
-                profile.controlLayoutMode == ControlLayoutMode.FULL_BLEED
+        canvasView.directTouchDragEnabled = false
     }
 
     // Auto-pause when folding or unfolding between Cover and Wide/Flex
@@ -116,12 +119,9 @@ fun CockpitGameScreen(
                 hud = engine.snapshotHud()
             }
         }
-        canvasView.directTouchDragEnabled =
-            foldInfo.posture == FoldPosture.UNFOLDED_WIDE &&
-                profile.controlLayoutMode == ControlLayoutMode.FULL_BLEED
     }
 
-    // Persist star cores & high score once when run finishes or sector clears
+    // Persist star cores & high score once when run finishes
     LaunchedEffect(hud.phase) {
         if (hud.phase == GamePhase.GAME_OVER || hud.phase == GamePhase.VICTORY) {
             if (outcomeRecordedForPhase != hud.phase) {
@@ -139,42 +139,6 @@ fun CockpitGameScreen(
             .background(Color.Black)
     ) {
         when (foldInfo.posture) {
-            FoldPosture.UNFOLDED_WIDE -> {
-                if (profile.controlLayoutMode == ControlLayoutMode.COCKPIT) {
-                    UnfoldedCockpitLayout(
-                        canvasView = canvasView,
-                        hud = hud,
-                        profile = profile,
-                        colors = colors,
-                        onDragDelta = { canvasView.addNormalizedDragDelta(it) },
-                        onDash = { canvasView.requestDash(it) },
-                        onEmp = { canvasView.requestEmp() },
-                        onFireHeld = { canvasView.setManualFireHeld(it) },
-                        onToggleAutoFire = {
-                            onUpdateProfile(profile.copy(autoFireEnabled = !profile.autoFireEnabled))
-                        },
-                        onPause = {
-                            engine.setPaused(true)
-                            hud = engine.snapshotHud()
-                        }
-                    )
-                } else {
-                    UnfoldedFullBleedLayout(
-                        canvasView = canvasView,
-                        hud = hud,
-                        profile = profile,
-                        colors = colors,
-                        onDash = { canvasView.requestDash(0f) },
-                        onEmp = { canvasView.requestEmp() },
-                        onFireHeld = { canvasView.setManualFireHeld(it) },
-                        onPause = {
-                            engine.setPaused(true)
-                            hud = engine.snapshotHud()
-                        }
-                    )
-                }
-            }
-
             FoldPosture.FLEX_TABLETOP -> {
                 FlexTabletopLayout(
                     canvasView = canvasView,
@@ -193,11 +157,12 @@ fun CockpitGameScreen(
                 )
             }
 
-            FoldPosture.FOLDED_COVER -> {
-                FoldedCoverLayout(
+            FoldPosture.UNFOLDED_WIDE, FoldPosture.FOLDED_COVER -> {
+                FullScreenEdgeToEdgeLayout(
                     canvasView = canvasView,
                     hud = hud,
                     profile = profile,
+                    isWide = foldInfo.isWideScreen,
                     colors = colors,
                     onDragDelta = { canvasView.addNormalizedDragDelta(it) },
                     onDash = { canvasView.requestDash(it) },
@@ -255,180 +220,140 @@ fun CockpitGameScreen(
     }
 }
 
+/**
+ * 100% edge-to-edge full-screen Mockup C layout (NO sidebars, NO box frame).
+ * Default: Right thumb drags anywhere on the right half; Left thumb taps DASH & EMP on bottom-left.
+ */
 @Composable
-private fun UnfoldedCockpitLayout(
+private fun FullScreenEdgeToEdgeLayout(
     canvasView: GameCanvasView,
     hud: HudSnapshot,
     profile: PlayerProfile,
+    isWide: Boolean,
     colors: VoidColors,
     onDragDelta: (Float) -> Unit,
     onDash: (Float) -> Unit,
     onEmp: () -> Unit,
     onFireHeld: (Boolean) -> Unit,
-    onToggleAutoFire: () -> Unit,
     onPause: () -> Unit
 ) {
+    var fullScreenWidthPx by remember { mutableFloatStateOf(1000f) }
+    var sliderThumbFraction by remember { mutableFloatStateOf(0.5f) }
+    var dragActive by remember { mutableStateOf(false) }
     var lastDragSign by remember { mutableFloatStateOf(1f) }
 
-    Row(
+    val moveOnLeft = profile.leftThumbMove
+    val btnSize: Dp = if (isWide) 76.dp else 62.dp
+    val sliderWidth: Dp = if (isWide) 186.dp else 142.dp
+    val sliderHeight: Dp = if (isWide) 46.dp else 40.dp
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .safeDrawingPadding()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .onSizeChanged { fullScreenWidthPx = it.width.coerceAtLeast(1).toFloat() }
     ) {
-        // LEFT WING (19% width): Telemetry + Left-Thumb Ergonomic Rail
-        Column(
-            modifier = Modifier
-                .weight(0.19f)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            NeonPanel(borderColor = colors.primary, panelColor = colors.panel) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "SEC ${hud.sector} • W${hud.waveInSector}/5",
-                                color = colors.primary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                            Text(
-                                text = hud.sectorName,
-                                color = colors.textMuted,
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1
-                            )
-                        }
-                        PauseChip(colors = colors, onClick = onPause)
-                    }
+        // 1. Live 120 Hz Neo-Retro Arcade HD full-screen Canvas
+        AndroidView(
+            factory = { canvasView },
+            modifier = Modifier.fillMaxSize()
+        )
 
-                    HullIntegrityBar(lives = hud.lives, maxLives = hud.maxLives, colors = colors)
-                    ComboIndicator(combo = hud.combo, fraction = hud.comboTimerFraction, colors = colors)
-                }
-            }
-
-            // Left-thumb ergonomic control pad
-            ThumbTrackPad(
-                accentColor = colors.primary,
-                panelColor = colors.panel,
-                label = "THRUST RAIL",
-                onDragDelta = { delta ->
-                    if (kotlin.math.abs(delta) > 0.001f) {
-                        lastDragSign = if (delta > 0f) 1f else -1f
-                    }
-                    onDragDelta(delta)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            )
-        }
-
-        // CENTER TACTICAL ARENA (62% width)
+        // 2. Invisible full-height drag zone for movement thumb (Right half by default)
         Box(
             modifier = Modifier
-                .weight(0.62f)
+                .align(if (moveOnLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                .fillMaxWidth(0.56f)
                 .fillMaxHeight()
-        ) {
-            ArenaHost(canvasView = canvasView, hud = hud, colors = colors)
-        }
+                .pointerInput(moveOnLeft) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        dragActive = true
+                        var prevX = down.position.x
+                        val zoneWidth = size.width.coerceAtLeast(1).toFloat()
+                        sliderThumbFraction = (prevX / zoneWidth).coerceIn(0.12f, 0.88f)
+                        down.consume()
 
-        // RIGHT WING (19% width): Score + Weapon + Tactical Abilities
-        Column(
-            modifier = Modifier
-                .weight(0.19f)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            NeonPanel(borderColor = colors.secondary, panelColor = colors.panel) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "SCORE",
-                        color = colors.textMuted,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = "${hud.score}",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "BEST ${hud.bestScore}",
-                            color = colors.textMuted,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = "${hud.runStarCores} C",
-                            color = Color(0xFFFFE066),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            val dx = change.position.x - prevX
+                            prevX = change.position.x
+                            sliderThumbFraction = (prevX / zoneWidth).coerceIn(0.12f, 0.88f)
+                            if (abs(dx) > 0.01f) {
+                                lastDragSign = if (dx > 0f) 1f else -1f
+                                onDragDelta(dx / fullScreenWidthPx)
+                            }
+                            change.consume()
+                        }
+                        dragActive = false
                     }
-                    WeaponBadge(hud = hud, colors = colors)
-                    AutoFireChip(enabled = profile.autoFireEnabled, colors = colors, onClick = onToggleAutoFire)
                 }
-            }
+        )
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (!profile.autoFireEnabled) {
-                    HoldFireButton(
-                        accentColor = colors.secondary,
-                        onFireHeld = onFireHeld,
-                        modifier = Modifier
-                            .weight(0.9f)
-                            .fillMaxWidth()
-                    )
-                }
+        // 3. Floating Neo-Retro Arcade Top HUD inside the screen (safe cutout padding only on HUD)
+        FloatingArcadeTopHud(
+            hud = hud,
+            colors = colors,
+            isWide = isWide,
+            onPause = onPause,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .safeDrawingPadding()
+                .padding(horizontal = if (isWide) 18.dp else 10.dp, vertical = 8.dp)
+        )
 
-                DashActionPad(
-                    cooldownFraction = hud.dashCooldownFraction,
-                    accentColor = colors.primary,
-                    onTrigger = { onDash(lastDragSign) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+        // 4. Translucent glowing < (o) > slide pill indicator over movement corner
+        SlidePillIndicator(
+            thumbFraction = sliderThumbFraction,
+            active = dragActive,
+            accentColor = Color(0xFF00F0FF),
+            modifier = Modifier
+                .align(if (moveOnLeft) Alignment.BottomStart else Alignment.BottomEnd)
+                .safeDrawingPadding()
+                .padding(
+                    start = if (moveOnLeft) 18.dp else 0.dp,
+                    end = if (moveOnLeft) 0.dp else 18.dp,
+                    bottom = 18.dp
                 )
+                .width(sliderWidth)
+                .height(sliderHeight)
+        )
 
-                EmpActionPad(
-                    charge = hud.empCharge,
-                    accentColor = colors.secondary,
-                    onTrigger = onEmp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+        // 5. Floating translucent circular DASH & EMP (+ FIRE) buttons on opposite corner
+        Row(
+            modifier = Modifier
+                .align(if (moveOnLeft) Alignment.BottomEnd else Alignment.BottomStart)
+                .safeDrawingPadding()
+                .padding(
+                    start = if (moveOnLeft) 0.dp else 18.dp,
+                    end = if (moveOnLeft) 18.dp else 0.dp,
+                    bottom = 14.dp
+                ),
+            horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularDashButton(
+                cooldownFraction = hud.dashCooldownFraction,
+                accentColor = Color(0xFF00F0FF),
+                onTrigger = { onDash(lastDragSign) },
+                modifier = Modifier.size(btnSize)
+            )
+            CircularEmpButton(
+                charge = hud.empCharge,
+                accentColor = Color(0xFFFF3DF0),
+                onTrigger = onEmp,
+                modifier = Modifier.size(btnSize)
+            )
+            if (!profile.autoFireEnabled) {
+                CircularFireButton(
+                    accentColor = Color(0xFF2BFF88),
+                    onFireHeld = onFireHeld,
+                    modifier = Modifier.size(btnSize)
                 )
             }
         }
@@ -436,76 +361,168 @@ private fun UnfoldedCockpitLayout(
 }
 
 @Composable
-private fun UnfoldedFullBleedLayout(
-    canvasView: GameCanvasView,
+private fun FloatingArcadeTopHud(
     hud: HudSnapshot,
-    profile: PlayerProfile,
     colors: VoidColors,
-    onDash: () -> Unit,
-    onEmp: () -> Unit,
-    onFireHeld: (Boolean) -> Unit,
-    onPause: () -> Unit
+    isWide: Boolean,
+    onPause: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-    ) {
-        ArenaHost(canvasView = canvasView, hud = hud, colors = colors)
-
-        // Minimal translucent top bar
+    val sprites = remember { VectorSprites() }
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Left: SCORE + combo / special weapon
+            Column(horizontalAlignment = Alignment.Start) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "SCORE",
+                        color = Color(0xFF00F0FF),
+                        fontSize = if (isWide) 14.sp else 11.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = hud.score.toString().padStart(6, '0'),
+                        color = Color.White,
+                        fontSize = if (isWide) 20.sp else 15.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    if (hud.combo > 1) {
+                        Text(
+                            text = "x${hud.combo}",
+                            color = Color(0xFFFF3DF0),
+                            fontSize = if (isWide) 13.sp else 11.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+                if (hud.activeWeapon != WeaponType.TWIN_PLASMA || hud.wingmanActive) {
+                    val accent = Color(hud.activeWeapon.accentColorArgb)
+                    Text(
+                        text = hud.activeWeapon.shortLabel + if (hud.wingmanActive) " + WING" else "",
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            // Center: HI + Level/Wave indicator
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "HI",
+                        color = Color(0xFFFFB000),
+                        fontSize = if (isWide) 14.sp else 11.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = hud.bestScore.toString().padStart(6, '0'),
+                        color = Color(0xFFFFE066),
+                        fontSize = if (isWide) 18.sp else 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
                 Text(
-                    text = "S${hud.sector}-W${hud.waveInSector}",
-                    color = colors.primary,
-                    fontSize = 13.sp,
+                    text = if (hud.bossActive) {
+                        "LEVEL ${hud.sector} • BOSS"
+                    } else {
+                        "LVL ${hud.sector} • W${hud.waveInSector}/${hud.wavesPerLevel}"
+                    },
+                    color = Color(0xFF8AA8C7),
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
-                HullIntegrityBar(lives = hud.lives, maxLives = hud.maxLives, colors = colors, compact = true)
             }
-            Text(
-                text = "${hud.score}  (x${hud.combo})",
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
-            )
-            PauseChip(colors = colors, onClick = onPause)
+
+            // Right: Mini-ship life icons + Pause button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val iconCount = hud.lives.coerceIn(0, 6)
+                if (iconCount > 0) {
+                    Canvas(
+                        modifier = Modifier
+                            .width((iconCount * if (isWide) 22 else 17).dp)
+                            .height(22.dp)
+                    ) {
+                        val step = size.width / iconCount
+                        val s = if (isWide) 1.05f else 0.85f
+                        for (i in 0 until iconCount) {
+                            sprites.drawMiniShipIcon(
+                                canvas = drawContext.canvas.nativeCanvas,
+                                cx = step * (i + 0.5f),
+                                cy = size.height * 0.52f,
+                                scale = s,
+                                color = 0xFF00F0FF.toInt()
+                            )
+                        }
+                    }
+                }
+                PauseChip(colors = colors, onClick = onPause)
+            }
         }
 
-        // Floating corner action buttons
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (!profile.autoFireEnabled) {
-                HoldFireButton(
-                    accentColor = colors.secondary,
-                    onFireHeld = onFireHeld,
-                    modifier = Modifier.size(86.dp)
+        // Boss HP bar directly underneath when Boss is active
+        if (hud.bossActive) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(if (isWide) 0.56f else 0.82f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = hud.bossName,
+                    color = Color(0xFFFF3B5C),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.4.sp
                 )
+                Spacer(modifier = Modifier.height(3.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0x99200812))
+                        .border(1.dp, Color(0xFFFF3B5C).copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(hud.bossHpFraction.coerceIn(0f, 1f))
+                            .background(Color(0xFFFF3B5C))
+                    )
+                }
             }
-            DashActionPad(
-                cooldownFraction = hud.dashCooldownFraction,
-                accentColor = colors.primary,
-                onTrigger = onDash,
-                modifier = Modifier.size(86.dp)
-            )
-            EmpActionPad(
-                charge = hud.empCharge,
-                accentColor = colors.secondary,
-                onTrigger = onEmp,
-                modifier = Modifier.size(86.dp)
+        }
+
+        // Transient wave/boss banner
+        if (hud.bannerText.isNotEmpty() && hud.phase == GamePhase.PLAYING) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = hud.bannerText,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.5.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                    .border(1.dp, Color(0xFF00F0FF).copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 14.dp, vertical = 5.dp)
             )
         }
     }
@@ -528,13 +545,14 @@ private fun FlexTabletopLayout(
     val hingeTopDp = with(density) { foldInfo.hingeTopPx.toDp() }
     val hingeHeightDp = with(density) { (foldInfo.hingeBottomPx - foldInfo.hingeTopPx).coerceAtLeast(12).toDp() }
     var lastSign by remember { mutableFloatStateOf(1f) }
+    val moveOnLeft = profile.leftThumbMove
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // Upper half above Fold 8 hinge: Pure unobstructed arena
+        // Upper half above Fold 8 hinge: Full-bleed arena + floating top HUD
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -543,12 +561,22 @@ private fun FlexTabletopLayout(
                     else Modifier.weight(0.54f)
                 )
         ) {
-            ArenaHost(canvasView = canvasView, hud = hud, colors = colors)
+            AndroidView(factory = { canvasView }, modifier = Modifier.fillMaxSize())
+            FloatingArcadeTopHud(
+                hud = hud,
+                colors = colors,
+                isWide = true,
+                onPause = onPause,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            )
         }
 
         Spacer(modifier = Modifier.height(hingeHeightDp))
 
-        // Lower half below hinge: Illuminated Cyber-Arcade Deck
+        // Lower half below hinge: Swapped Thumb Arcade Deck (Left: DASH/EMP, Right: Slide Rail)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -557,21 +585,61 @@ private fun FlexTabletopLayout(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            ThumbTrackPad(
-                accentColor = colors.primary,
-                panelColor = colors.panel,
-                label = "ARCADE RAIL",
-                onDragDelta = { d ->
-                    if (kotlin.math.abs(d) > 0.001f) lastSign = if (d > 0f) 1f else -1f
-                    onDragDelta(d)
-                },
-                modifier = Modifier
-                    .weight(0.42f)
-                    .fillMaxHeight()
-            )
+            val actionsBlock: @Composable (Modifier) -> Unit = { mod ->
+                Row(
+                    modifier = mod,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularDashButton(
+                        cooldownFraction = hud.dashCooldownFraction,
+                        accentColor = Color(0xFF00F0FF),
+                        onTrigger = { onDash(lastSign) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    CircularEmpButton(
+                        charge = hud.empCharge,
+                        accentColor = Color(0xFFFF3DF0),
+                        onTrigger = onEmp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    if (!profile.autoFireEnabled) {
+                        CircularFireButton(
+                            accentColor = Color(0xFF2BFF88),
+                            onFireHeld = onFireHeld,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+                }
+            }
+
+            val railBlock: @Composable (Modifier) -> Unit = { mod ->
+                ThumbTrackPad(
+                    accentColor = Color(0xFF00F0FF),
+                    panelColor = colors.panel,
+                    label = "THRUST RAIL",
+                    onDragDelta = { d ->
+                        if (abs(d) > 0.001f) lastSign = if (d > 0f) 1f else -1f
+                        onDragDelta(d)
+                    },
+                    modifier = mod
+                )
+            }
+
+            if (moveOnLeft) {
+                railBlock(Modifier.weight(0.42f).fillMaxHeight())
+            } else {
+                actionsBlock(Modifier.weight(0.34f).fillMaxHeight())
+            }
 
             NeonPanel(
-                borderColor = colors.primary,
+                borderColor = Color(0xFF00F0FF),
                 panelColor = colors.panel,
                 modifier = Modifier
                     .weight(0.24f)
@@ -584,20 +652,13 @@ private fun FlexTabletopLayout(
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "S${hud.sector}-W${hud.waveInSector}",
-                            color = colors.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        PauseChip(colors = colors, onClick = onPause)
-                    }
+                    Text(
+                        text = "LVL ${hud.sector} • W${hud.waveInSector}/${hud.wavesPerLevel}",
+                        color = Color(0xFF00F0FF),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
                     Text(
                         text = "${hud.score}",
                         color = Color.White,
@@ -605,215 +666,231 @@ private fun FlexTabletopLayout(
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace
                     )
-                    HullIntegrityBar(lives = hud.lives, maxLives = hud.maxLives, colors = colors, compact = true)
-                    WeaponBadge(hud = hud, colors = colors)
+                    Text(
+                        text = "${hud.runStarCores} CORES",
+                        color = Color(0xFFFFE066),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .weight(0.34f)
-                    .fillMaxHeight(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (!profile.autoFireEnabled) {
-                    HoldFireButton(
-                        accentColor = colors.secondary,
-                        onFireHeld = onFireHeld,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                }
-                DashActionPad(
-                    cooldownFraction = hud.dashCooldownFraction,
-                    accentColor = colors.primary,
-                    onTrigger = { onDash(lastSign) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                )
-                EmpActionPad(
-                    charge = hud.empCharge,
-                    accentColor = colors.secondary,
-                    onTrigger = onEmp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                )
+            if (moveOnLeft) {
+                actionsBlock(Modifier.weight(0.34f).fillMaxHeight())
+            } else {
+                railBlock(Modifier.weight(0.42f).fillMaxHeight())
             }
         }
     }
 }
 
 @Composable
-private fun FoldedCoverLayout(
-    canvasView: GameCanvasView,
-    hud: HudSnapshot,
-    profile: PlayerProfile,
-    colors: VoidColors,
-    onDragDelta: (Float) -> Unit,
-    onDash: (Float) -> Unit,
-    onEmp: () -> Unit,
-    onFireHeld: (Boolean) -> Unit,
-    onPause: () -> Unit
+private fun SlidePillIndicator(
+    thumbFraction: Float,
+    active: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
 ) {
-    var lastSign by remember { mutableFloatStateOf(1f) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .safeDrawingPadding()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(Color.Black.copy(alpha = if (active) 0.42f else 0.25f), shape)
+            .border(
+                BorderStroke(1.3.dp, accentColor.copy(alpha = if (active) 0.85f else 0.42f)),
+                shape
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        // Compact cover header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "S${hud.sector}-W${hud.waveInSector} • x${hud.combo}",
-                color = colors.primary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cy = size.height * 0.5f
+            val pad = 18f
+            drawLine(
+                color = accentColor.copy(alpha = 0.28f),
+                start = Offset(pad, cy),
+                end = Offset(size.width - pad, cy),
+                strokeWidth = 3f,
+                cap = StrokeCap.Round
             )
-            Text(
-                text = "${hud.score}",
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
+            val tx = pad + (size.width - pad * 2f) * thumbFraction.coerceIn(0f, 1f)
+            drawCircle(
+                color = accentColor.copy(alpha = if (active) 0.35f else 0.16f),
+                radius = 18f,
+                center = Offset(tx, cy)
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HullIntegrityBar(lives = hud.lives, maxLives = hud.maxLives, colors = colors, compact = true)
-                PauseChip(colors = colors, onClick = onPause)
-            }
+            drawCircle(
+                color = if (active) Color.White else accentColor,
+                radius = 10f,
+                center = Offset(tx, cy)
+            )
         }
-
-        // Playfield above thumb area
-        Box(
+        Row(
             modifier = Modifier
-                .weight(0.74f)
                 .fillMaxWidth()
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            ArenaHost(canvasView = canvasView, hud = hud, colors = colors)
-        }
-
-        // Lower thumb deck
-        Row(
-            modifier = Modifier
-                .weight(0.26f)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ThumbTrackPad(
-                accentColor = colors.primary,
-                panelColor = colors.panel,
-                label = "SLIDE",
-                onDragDelta = { d ->
-                    if (kotlin.math.abs(d) > 0.001f) lastSign = if (d > 0f) 1f else -1f
-                    onDragDelta(d)
-                },
-                modifier = Modifier
-                    .weight(0.58f)
-                    .fillMaxHeight()
-            )
-            if (!profile.autoFireEnabled) {
-                HoldFireButton(
-                    accentColor = colors.secondary,
-                    onFireHeld = onFireHeld,
-                    modifier = Modifier
-                        .weight(0.2f)
-                        .fillMaxHeight()
-                )
-            }
-            DashActionPad(
-                cooldownFraction = hud.dashCooldownFraction,
-                accentColor = colors.primary,
-                onTrigger = { onDash(lastSign) },
-                modifier = Modifier
-                    .weight(0.21f)
-                    .fillMaxHeight()
-            )
-            EmpActionPad(
-                charge = hud.empCharge,
-                accentColor = colors.secondary,
-                onTrigger = onEmp,
-                modifier = Modifier
-                    .weight(0.21f)
-                    .fillMaxHeight()
-            )
+            Text("<", color = accentColor.copy(alpha = 0.7f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+            Text(">", color = accentColor.copy(alpha = 0.7f), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
 
 @Composable
-private fun ArenaHost(
-    canvasView: GameCanvasView,
-    hud: HudSnapshot,
-    colors: VoidColors
+private fun CircularDashButton(
+    cooldownFraction: Float,
+    accentColor: Color,
+    onTrigger: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        AndroidView(
-            factory = { canvasView },
-            modifier = Modifier.fillMaxSize()
-        )
-
-        if (hud.bossActive) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 8.dp)
-                    .fillMaxWidth(0.68f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = hud.bossName,
-                    color = colors.danger,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.4.sp
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(7.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF200A14))
-                        .border(1.dp, colors.danger.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(hud.bossHpFraction.coerceIn(0f, 1f))
-                            .background(colors.danger)
-                    )
+    val ready = cooldownFraction <= 0.01f
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = if (ready) 0.42f else 0.26f), CircleShape)
+            .border(
+                BorderStroke(1.8.dp, if (ready) accentColor else accentColor.copy(alpha = 0.3f)),
+                CircleShape
+            )
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    onTrigger()
                 }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val inset = 5.dp.toPx()
+            val d = minOf(size.width, size.height) - inset * 2f
+            if (d > 4f) {
+                drawArc(
+                    color = if (ready) accentColor else accentColor.copy(alpha = 0.65f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * (1f - cooldownFraction.coerceIn(0f, 1f)),
+                    useCenter = false,
+                    style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
+                    topLeft = Offset((size.width - d) * 0.5f, (size.height - d) * 0.5f),
+                    size = androidx.compose.ui.geometry.Size(d, d)
+                )
             }
         }
+        Text(
+            text = "DASH",
+            color = if (ready) Color.White else Color(0xFF7D93AC),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Black,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+}
 
-        if (hud.bannerText.isNotEmpty() && hud.phase == GamePhase.PLAYING) {
-            Text(
-                text = hud.bannerText,
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.6.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = if (hud.bossActive) 44.dp else 20.dp)
-                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                    .border(1.dp, colors.primary.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+@Composable
+private fun CircularEmpButton(
+    charge: Float,
+    accentColor: Color,
+    onTrigger: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ready = charge >= 0.999f
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(
+                if (ready) accentColor.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.28f),
+                CircleShape
             )
+            .border(
+                BorderStroke(if (ready) 2.4.dp else 1.5.dp, if (ready) accentColor else accentColor.copy(alpha = 0.35f)),
+                CircleShape
+            )
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    onTrigger()
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val inset = 5.dp.toPx()
+            val d = minOf(size.width, size.height) - inset * 2f
+            if (d > 4f) {
+                drawArc(
+                    color = if (ready) Color.White else accentColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * charge.coerceIn(0f, 1f),
+                    useCenter = false,
+                    style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
+                    topLeft = Offset((size.width - d) * 0.5f, (size.height - d) * 0.5f),
+                    size = androidx.compose.ui.geometry.Size(d, d)
+                )
+            }
         }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "EMP",
+                color = if (ready) Color.White else Color(0xFF9AB0C8),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace
+            )
+            if (!ready) {
+                Text(
+                    text = "${(charge * 100).toInt()}%",
+                    color = accentColor.copy(alpha = 0.85f),
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircularFireButton(
+    accentColor: Color,
+    onFireHeld: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var held by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(
+                if (held) accentColor.copy(alpha = 0.36f) else Color.Black.copy(alpha = 0.32f),
+                CircleShape
+            )
+            .border(BorderStroke(1.8.dp, accentColor), CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    held = true
+                    onFireHeld(true)
+                    down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                    }
+                    held = false
+                    onFireHeld(false)
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "FIRE",
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Black,
+            fontFamily = FontFamily.Monospace
+        )
     }
 }
 
@@ -856,7 +933,7 @@ private fun ThumbTrackPad(
                         val dx = change.position.x - prevX
                         prevX = change.position.x
                         thumbXFraction = (prevX / width).coerceIn(0.08f, 0.92f)
-                        if (kotlin.math.abs(dx) > 0.01f) {
+                        if (abs(dx) > 0.01f) {
                             onDragDelta(dx / width)
                         }
                         change.consume()
@@ -900,315 +977,15 @@ private fun ThumbTrackPad(
 }
 
 @Composable
-private fun DashActionPad(
-    cooldownFraction: Float,
-    accentColor: Color,
-    onTrigger: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val ready = cooldownFraction <= 0.01f
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                if (ready) accentColor.copy(alpha = 0.22f) else Color(0xFF070C14),
-                shape
-            )
-            .border(
-                BorderStroke(1.6.dp, if (ready) accentColor else accentColor.copy(alpha = 0.32f)),
-                shape
-            )
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    onTrigger()
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val r = minOf(size.width, size.height) * 0.34f
-            drawCircle(
-                color = accentColor.copy(alpha = 0.18f),
-                radius = r,
-                style = Stroke(width = 4f)
-            )
-            val sweep = 360f * (1f - cooldownFraction.coerceIn(0f, 1f))
-            drawArc(
-                color = if (ready) accentColor else accentColor.copy(alpha = 0.55f),
-                startAngle = -90f,
-                sweepAngle = sweep,
-                useCenter = false,
-                style = Stroke(width = 5f, cap = StrokeCap.Round),
-                topLeft = Offset(size.width * 0.5f - r, size.height * 0.5f - r),
-                size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f)
-            )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "DASH",
-                color = if (ready) Color.White else Color(0xFF7D93AC),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
-            )
-            Text(
-                text = if (ready) "READY" else "SYNC",
-                color = accentColor.copy(alpha = if (ready) 0.9f else 0.5f),
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmpActionPad(
-    charge: Float,
-    accentColor: Color,
-    onTrigger: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val ready = charge >= 0.999f
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                if (ready) accentColor.copy(alpha = 0.28f) else Color(0xFF070C14),
-                shape
-            )
-            .border(
-                BorderStroke(if (ready) 2.2.dp else 1.4.dp, if (ready) accentColor else accentColor.copy(alpha = 0.32f)),
-                shape
-            )
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    onTrigger()
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val r = minOf(size.width, size.height) * 0.34f
-            drawCircle(
-                color = accentColor.copy(alpha = 0.16f),
-                radius = r,
-                style = Stroke(width = 4f)
-            )
-            drawArc(
-                color = if (ready) Color.White else accentColor,
-                startAngle = -90f,
-                sweepAngle = 360f * charge.coerceIn(0f, 1f),
-                useCenter = false,
-                style = Stroke(width = 5f, cap = StrokeCap.Round),
-                topLeft = Offset(size.width * 0.5f - r, size.height * 0.5f - r),
-                size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f)
-            )
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "EMP",
-                color = if (ready) Color.White else Color(0xFF8EA5BD),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
-            )
-            Text(
-                text = if (ready) "NOVA!" else "${(charge * 100).toInt()}%",
-                color = if (ready) accentColor else accentColor.copy(alpha = 0.7f),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-    }
-}
-
-@Composable
-private fun HoldFireButton(
-    accentColor: Color,
-    onFireHeld: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var held by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(accentColor.copy(alpha = if (held) 0.35f else 0.16f), shape)
-            .border(BorderStroke(1.6.dp, accentColor), shape)
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    held = true
-                    onFireHeld(true)
-                    down.consume()
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
-                    }
-                    held = false
-                    onFireHeld(false)
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = "FIRE",
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace
-        )
-    }
-}
-
-@Composable
-private fun HullIntegrityBar(
-    lives: Int,
-    maxLives: Int,
-    colors: VoidColors,
-    compact: Boolean = false
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!compact) {
-            Text(
-                text = "HULL",
-                color = colors.textMuted,
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.padding(end = 4.dp)
-            )
-        }
-        for (i in 1..maxLives.coerceAtLeast(1)) {
-            Box(
-                modifier = Modifier
-                    .width(if (compact) 11.dp else 16.dp)
-                    .height(if (compact) 7.dp else 9.dp)
-                    .background(
-                        if (i <= lives) colors.shield else Color(0xFF1F2B38),
-                        RoundedCornerShape(2.dp)
-                    )
-            )
-        }
-    }
-}
-
-@Composable
-private fun ComboIndicator(combo: Int, fraction: Float, colors: VoidColors) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "COMBO",
-                color = colors.textMuted,
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace
-            )
-            Text(
-                text = "x$combo",
-                color = if (combo > 1) colors.secondary else colors.textMuted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .background(Color(0xFF18222D), RoundedCornerShape(2.dp))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(fraction)
-                    .background(colors.secondary, RoundedCornerShape(2.dp))
-            )
-        }
-    }
-}
-
-@Composable
-private fun WeaponBadge(hud: HudSnapshot, colors: VoidColors) {
-    val accent = Color(hud.activeWeapon.accentColorArgb)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(accent.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 5.dp)
-    ) {
-        Text(
-            text = hud.activeWeapon.shortLabel + if (hud.wingmanActive) " + WING" else "",
-            color = accent,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        )
-        if (hud.activeWeapon != WeaponType.TWIN_PLASMA) {
-            Spacer(modifier = Modifier.height(3.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color(0xFF1B2430))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(hud.weaponTimerFraction)
-                        .background(accent)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AutoFireChip(enabled: Boolean, colors: VoidColors, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(6.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (enabled) colors.shield.copy(alpha = 0.16f) else Color(0xFF101822), shape)
-            .border(1.dp, if (enabled) colors.shield.copy(alpha = 0.65f) else Color(0xFF334354), shape)
-            .clickable(onClick = onClick)
-            .padding(vertical = 5.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = if (enabled) "AUTO-FIRE: ON" else "AUTO-FIRE: OFF",
-            color = if (enabled) colors.shield else colors.textMuted,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        )
-    }
-}
-
-@Composable
 private fun PauseChip(colors: VoidColors, onClick: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
             .clip(shape)
-            .background(colors.primary.copy(alpha = 0.14f), shape)
-            .border(1.dp, colors.primary.copy(alpha = 0.6f), shape)
+            .background(Color(0xFF00F0FF).copy(alpha = 0.16f), shape)
+            .border(1.dp, Color(0xFF00F0FF).copy(alpha = 0.65f), shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 9.dp, vertical = 5.dp)
     ) {
         Text(
             text = "||",

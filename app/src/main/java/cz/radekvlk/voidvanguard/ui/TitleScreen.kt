@@ -242,7 +242,7 @@ private fun TitleLaunchColumn(
     Column(modifier = modifier, verticalArrangement = Arrangement.SpaceBetween) {
         Column {
             Text(
-                text = "SELECT DEPLOYMENT SECTOR",
+                text = "SELECT DEPLOYMENT LEVEL",
                 color = colors.primary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -279,7 +279,7 @@ private fun TitleLaunchColumn(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (unlocked) "S$sec" else "LOCK",
+                            text = if (unlocked) "L$sec" else "LOCK",
                             color = when {
                                 selected -> Color.White
                                 unlocked -> colors.primary
@@ -295,7 +295,7 @@ private fun TitleLaunchColumn(
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "SECTOR ${sectorDef.number}: ${sectorDef.name}",
+                text = "LEVEL ${sectorDef.number}: ${sectorDef.name}",
                 color = Color.White,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
@@ -312,7 +312,7 @@ private fun TitleLaunchColumn(
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             NeonActionButton(
-                label = "LAUNCH CAMPAIGN (SECTOR $selectedSector)",
+                label = "PLAY LEVEL $selectedSector",
                 accentColor = colors.primary,
                 onClick = { onStartGame(GameMode.CAMPAIGN, selectedSector) },
                 modifier = Modifier.fillMaxWidth(),

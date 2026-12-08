@@ -3,8 +3,11 @@ package cz.radekvlk.voidvanguard.render
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
+import cz.radekvlk.voidvanguard.engine.BossArchetype
 import cz.radekvlk.voidvanguard.engine.BossLaserState
+import cz.radekvlk.voidvanguard.engine.EnemyState
 import cz.radekvlk.voidvanguard.engine.GameEngine
 import cz.radekvlk.voidvanguard.engine.ProjectileKind
 import cz.radekvlk.voidvanguard.engine.WorldCoords
@@ -14,7 +17,7 @@ class GameRenderer {
 
     private val sprites = VectorSprites()
     private val shaders = NeonShaders()
-    private val stars = Array(72) { idx ->
+    private val stars = Array(96) { idx ->
         Star(
             xNorm = ((idx * 173 + 31) % 1000) / 1000f,
             yNorm = ((idx * 389 + 97) % 1000) / 1000f,
@@ -24,12 +27,16 @@ class GameRenderer {
 
     private val bgPaint = Paint().apply { color = Color.BLACK }
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val bunkerPaint = Paint().apply { style = Paint.Style.FILL }
+    private val bunkerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val projGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         strokeCap = Paint.Cap.ROUND
+    }
+    private val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
     private val projCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -43,27 +50,27 @@ class GameRenderer {
         isFakeBoldText = true
     }
     private val rect = RectF()
+    private val boltPath = Path()
 
     data class ArenaTransform(
-        val originX: Float,
-        val originY: Float,
-        val scale: Float,
-        val arenaPxW: Float,
-        val arenaPxH: Float
+        val widthPx: Float,
+        val heightPx: Float,
+        val scaleX: Float,
+        val scaleY: Float,
+        val spriteScale: Float
     )
 
     fun computeTransform(viewW: Int, viewH: Int): ArenaTransform {
         val w = viewW.coerceAtLeast(1).toFloat()
         val h = viewH.coerceAtLeast(1).toFloat()
-        val scale = minOf(w / WorldCoords.WORLD_W, h / WorldCoords.WORLD_H)
-        val arenaW = WorldCoords.WORLD_W * scale
-        val arenaH = WorldCoords.WORLD_H * scale
+        val sx = w / WorldCoords.WORLD_W
+        val sy = h / WorldCoords.WORLD_H
         return ArenaTransform(
-            originX = (w - arenaW) * 0.5f,
-            originY = (h - arenaH) * 0.5f,
-            scale = scale,
-            arenaPxW = arenaW,
-            arenaPxH = arenaH
+            widthPx = w,
+            heightPx = h,
+            scaleX = sx,
+            scaleY = sy,
+            spriteScale = minOf(sx, sy)
         )
     }
 
@@ -72,119 +79,129 @@ class GameRenderer {
 
         val tf = computeTransform(width, height)
         val theme = engine.profile.selectedTheme
-        val primary = theme.primaryNeonArgb.toInt()
-        val secondary = theme.secondaryNeonArgb.toInt()
-        val danger = theme.dangerNeonArgb.toInt()
-        val shield = theme.shieldNeonArgb.toInt()
+        val primary = 0xFF00F0FF.toInt()
+        val secondary = 0xFFFF3DF0.toInt()
+        val danger = 0xFFFF3B5C.toInt()
+        val emerald = 0xFF2BFF88.toInt()
         val time = engine.elapsedTime
 
         canvas.save()
         if (engine.profile.screenShakeEnabled && engine.shakeTrauma > 0.01f) {
-            val mag = engine.shakeTrauma * engine.shakeTrauma * 14f * tf.scale
+            val mag = engine.shakeTrauma * engine.shakeTrauma * 14f * tf.spriteScale
             val sx = sin(time * 95f) * mag
             val sy = sin(time * 123f + 1.1f) * mag
             canvas.translate(sx, sy)
         }
 
-        // Clip to tactical arena
-        rect.set(tf.originX, tf.originY, tf.originX + tf.arenaPxW, tf.originY + tf.arenaPxH)
-        canvas.save()
-        canvas.clipRect(rect)
-
-        drawParallaxBackground(canvas, tf, time, theme.gridColorArgb.toInt(), primary)
+        drawFullScreenStarfieldAndHorizonGrid(canvas, tf, time, engine.sector)
         drawDangerLine(canvas, tf, danger, time)
-        drawBunkers(canvas, tf, engine, shield)
+        drawBunkers(canvas, tf, engine, emerald)
         drawShockwaves(canvas, tf, engine)
         drawPowerUps(canvas, tf, engine, time)
         drawEnemies(canvas, tf, engine, time)
         drawUfo(canvas, tf, engine, time)
         drawBoss(canvas, tf, engine, danger, time)
         drawPlayer(canvas, tf, engine, primary, secondary, time)
-        drawProjectiles(canvas, tf, engine, primary, secondary, danger)
-        drawParticlesAndTexts(canvas, tf, engine)
-
-        canvas.restore()
-
-        // Crisp neon arena perimeter frame
-        framePaint.color = VectorSprites.withAlpha(primary, 90)
-        framePaint.strokeWidth = 2f
-        canvas.drawRect(rect, framePaint)
+        drawProjectiles(canvas, tf, engine, primary, secondary, danger, emerald, time)
+        drawPixelParticlesAndTexts(canvas, tf, engine)
 
         canvas.restore()
     }
 
-    private fun drawParallaxBackground(
+    private fun drawFullScreenStarfieldAndHorizonGrid(
         canvas: Canvas,
         tf: ArenaTransform,
         time: Float,
-        gridColor: Int,
-        primaryColor: Int
+        level: Int
     ) {
-        // Subtle OLED perspective grid lines
-        gridPaint.color = VectorSprites.withAlpha(gridColor, 120)
-        gridPaint.strokeWidth = 1f
-        val cols = 10
-        for (i in 1 until cols) {
-            val x = tf.originX + (tf.arenaPxW / cols) * i
-            canvas.drawLine(x, tf.originY, x, tf.originY + tf.arenaPxH, gridPaint)
-        }
-        val rowSpacing = 95f * tf.scale
-        val scrollOffset = (time * 28f * tf.scale) % rowSpacing
-        var y = tf.originY + scrollOffset
-        while (y < tf.originY + tf.arenaPxH) {
-            canvas.drawLine(tf.originX, y, tf.originX + tf.arenaPxW, y, gridPaint)
-            y += rowSpacing
+        val w = tf.widthPx
+        val h = tf.heightPx
+
+        // Crisp 3-layer OLED starfield across the entire screen
+        for (s in stars) {
+            val speed = s.layer * 0.03f
+            val yFrac = (s.yNorm + time * speed) % 1f
+            val px = s.xNorm * w
+            val py = yFrac * h
+            val alpha = 65 + s.layer * 55
+            starPaint.color = if (s.layer == 3) {
+                VectorSprites.withAlpha(0xFF00F0FF.toInt(), alpha)
+            } else {
+                Color.argb(alpha, 220, 235, 255)
+            }
+            canvas.drawCircle(px, py, (0.85f + s.layer * 0.55f) * tf.spriteScale, starPaint)
         }
 
-        // 3-layer parallax starfield
-        for (s in stars) {
-            val speed = s.layer * 0.032f
-            val yFrac = (s.yNorm + time * speed) % 1f
-            val px = tf.originX + s.xNorm * tf.arenaPxW
-            val py = tf.originY + yFrac * tf.arenaPxH
-            val alpha = 75 + s.layer * 55
-            starPaint.color = if (s.layer == 3) {
-                VectorSprites.withAlpha(primaryColor, alpha)
-            } else {
-                Color.argb(alpha, 210, 230, 255)
-            }
-            canvas.drawCircle(px, py, (0.9f + s.layer * 0.65f) * tf.scale, starPaint)
+        // Mockup C subtle receding synthwave perspective grid ONLY in bottom ~22% of screen
+        val horizonY = h * 0.78f
+        val gridTint = when (((level - 1) % 5) + 1) {
+            1 -> 0xFF7B3FE4.toInt()
+            2 -> 0xFF9C4D00.toInt()
+            3 -> 0xFFB81D7B.toInt()
+            4 -> 0xFF3E4CE0.toInt()
+            else -> 0xFFB32038.toInt()
+        }
+        gridPaint.color = VectorSprites.withAlpha(gridTint, 92)
+        gridPaint.strokeWidth = 1.15f
+
+        val numRays = 14
+        val topSpread = w * 0.58f
+        val bottomSpread = w * 1.45f
+        for (i in -numRays / 2..numRays / 2) {
+            val frac = i / (numRays * 0.5f)
+            val xTop = w * 0.5f + frac * (topSpread * 0.5f)
+            val xBot = w * 0.5f + frac * (bottomSpread * 0.5f)
+            canvas.drawLine(xTop, horizonY, xBot, h, gridPaint)
+        }
+
+        val numRows = 6
+        val scroll = (time * 0.45f) % 1f
+        for (r in 0 until numRows) {
+            val t = ((r + scroll) / numRows).coerceIn(0f, 1f)
+            val curved = t * t
+            val y = horizonY + curved * (h - horizonY)
+            gridPaint.color = VectorSprites.withAlpha(gridTint, (35 + 85 * curved).toInt())
+            canvas.drawLine(0f, y, w, y, gridPaint)
         }
     }
 
     private fun drawDangerLine(canvas: Canvas, tf: ArenaTransform, dangerColor: Int, time: Float) {
-        val py = tf.originY + WorldCoords.DANGER_LINE_Y * tf.scale
-        val alpha = (40 + 25 * ((sin(time * 4f) + 1f) * 0.5f)).toInt()
+        val py = WorldCoords.DANGER_LINE_Y * tf.scaleY
+        val alpha = (26 + 18 * ((sin(time * 4f) + 1f) * 0.5f)).toInt()
         gridPaint.color = VectorSprites.withAlpha(dangerColor, alpha)
-        gridPaint.strokeWidth = 1.4f * tf.scale
-        canvas.drawLine(
-            tf.originX + WorldCoords.ARENA_LEFT * tf.scale,
-            py,
-            tf.originX + WorldCoords.ARENA_RIGHT * tf.scale,
-            py,
-            gridPaint
-        )
+        gridPaint.strokeWidth = 1.1f * tf.spriteScale
+        canvas.drawLine(0f, py, tf.widthPx, py, gridPaint)
     }
 
     private fun drawBunkers(
         canvas: Canvas,
         tf: ArenaTransform,
         engine: GameEngine,
-        shieldColor: Int
+        emerald: Int
     ) {
-        val s = tf.scale
         for (b in engine.bunkers) {
-            val cellPx = b.cellSize * s
-            val pad = 0.65f * s
+            val cellW = b.cellSize * tf.scaleX
+            val cellH = b.cellSize * tf.scaleY
+            val blockSize = minOf(cellW, cellH)
+            val pad = blockSize * 0.12f
+            val corner = blockSize * 0.22f
             for (r in 0 until b.rows) {
                 for (c in 0 until b.cols) {
                     val hp = b.cellAt(r, c)
                     if (hp <= 0) continue
-                    val x0 = tf.originX + (b.left + c * b.cellSize) * s + pad
-                    val y0 = tf.originY + (b.top + r * b.cellSize) * s + pad
-                    val alpha = if (hp >= b.maxCellHp) 225 else 135
-                    bunkerPaint.color = VectorSprites.withAlpha(shieldColor, alpha)
-                    canvas.drawRect(x0, y0, x0 + cellPx - pad * 2f, y0 + cellPx - pad * 2f, bunkerPaint)
+                    val x0 = (b.left + c * b.cellSize) * tf.scaleX
+                    val y0 = (b.top + r * b.cellSize) * tf.scaleY
+                    val alpha = if (hp >= b.maxCellHp) 230 else 135
+
+                    // Subtle bloom behind micro-block
+                    bunkerPaint.color = VectorSprites.withAlpha(emerald, (alpha * 0.28f).toInt())
+                    rect.set(x0 - pad, y0 - pad, x0 + blockSize + pad, y0 + blockSize + pad)
+                    canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, bunkerPaint)
+
+                    // Crisp micro-block
+                    bunkerPaint.color = VectorSprites.withAlpha(emerald, alpha)
+                    rect.set(x0 + pad, y0 + pad, x0 + blockSize - pad, y0 + blockSize - pad)
+                    canvas.drawRoundRect(rect, corner, corner, bunkerPaint)
                 }
             }
         }
@@ -192,37 +209,47 @@ class GameRenderer {
 
     private fun drawShockwaves(canvas: Canvas, tf: ArenaTransform, engine: GameEngine) {
         for (sw in engine.shockwaves) {
-            val px = tf.originX + sw.x * tf.scale
-            val py = tf.originY + sw.y * tf.scale
+            val px = sw.x * tf.scaleX
+            val py = sw.y * tf.scaleY
             val progress = (1f - (sw.life / sw.maxLife)).coerceIn(0f, 1f)
-            shaders.drawShockwave(canvas, px, py, sw.radius * tf.scale, progress, sw.colorArgb.toInt())
+            shaders.drawShockwave(canvas, px, py, sw.radius * tf.spriteScale, progress, sw.colorArgb.toInt())
         }
     }
 
     private fun drawPowerUps(canvas: Canvas, tf: ArenaTransform, engine: GameEngine, time: Float) {
         for (pu in engine.powerUps) {
-            val px = tf.originX + pu.x * tf.scale
-            val py = tf.originY + pu.y * tf.scale
-            sprites.drawPowerUp(canvas, pu, px, py, tf.scale, time)
+            sprites.drawPowerUp(
+                canvas,
+                pu,
+                pu.x * tf.scaleX,
+                pu.y * tf.scaleY,
+                tf.spriteScale,
+                time
+            )
         }
     }
 
     private fun drawEnemies(canvas: Canvas, tf: ArenaTransform, engine: GameEngine, time: Float) {
         val theme = engine.profile.selectedTheme
         for (e in engine.enemies) {
-            val px = tf.originX + e.x * tf.scale
-            val py = tf.originY + e.y * tf.scale
-            sprites.drawEnemy(canvas, e, px, py, tf.scale, engine.marchAnimFrame, theme)
+            sprites.drawEnemy(
+                canvas,
+                e,
+                e.x * tf.scaleX,
+                e.y * tf.scaleY,
+                tf.spriteScale,
+                engine.marchAnimFrame,
+                theme
+            )
         }
-        // Subtle blink target marker for Weaver
         for (e in engine.enemies) {
-            if (e.state == cz.radekvlk.voidvanguard.engine.EnemyState.BLINK_TELEGRAPH) {
-                val tx = tf.originX + e.blinkTargetX * tf.scale
-                val ty = tf.originY + e.blinkTargetY * tf.scale
-                val pulse = 10f + 5f * sin(time * 20f)
-                gridPaint.color = VectorSprites.withAlpha(theme.secondaryNeonArgb.toInt(), 180)
-                gridPaint.strokeWidth = 1.8f * tf.scale
-                canvas.drawCircle(tx, ty, pulse * tf.scale, gridPaint)
+            if (e.state == EnemyState.BLINK_TELEGRAPH) {
+                val tx = e.blinkTargetX * tf.scaleX
+                val ty = e.blinkTargetY * tf.scaleY
+                val pulse = 11f + 5f * sin(time * 20f)
+                gridPaint.color = VectorSprites.withAlpha(0xFFC75BFF.toInt(), 190)
+                gridPaint.strokeWidth = 2f * tf.spriteScale
+                canvas.drawCircle(tx, ty, pulse * tf.spriteScale, gridPaint)
             }
         }
     }
@@ -232,9 +259,9 @@ class GameRenderer {
         sprites.drawUfo(
             canvas,
             ufo,
-            tf.originX + ufo.x * tf.scale,
-            tf.originY + ufo.y * tf.scale,
-            tf.scale,
+            ufo.x * tf.scaleX,
+            ufo.y * tf.scaleY,
+            tf.spriteScale,
             time
         )
     }
@@ -247,30 +274,38 @@ class GameRenderer {
         time: Float
     ) {
         val b = engine.boss ?: return
-        val bx = tf.originX + b.x * tf.scale
-        val by = tf.originY + b.y * tf.scale
+        val bx = b.x * tf.scaleX
+        val by = b.y * tf.scaleY
 
-        // Boss sweeping laser telegraph / beam
+        // Quantum Phantom teleport destination telegraph ring
+        if (b.archetype == BossArchetype.QUANTUM_PHANTOM && b.blinkTelegraphTimer > 0f) {
+            val tx = b.blinkTargetX * tf.scaleX
+            val pulseR = (28f + 10f * sin(time * 22f)) * tf.spriteScale
+            gridPaint.color = VectorSprites.withAlpha(0xFF00F0FF.toInt(), 195)
+            gridPaint.strokeWidth = 2.6f * tf.spriteScale
+            canvas.drawCircle(tx, by, pulseR, gridPaint)
+        }
+
         when (b.laserState) {
             BossLaserState.TELEGRAPH -> {
-                val lx = tf.originX + b.laserTargetX * tf.scale
-                val alpha = (90 + 130 * ((sin(time * 28f) + 1f) * 0.5f)).toInt()
+                val lx = b.laserTargetX * tf.scaleX
+                val alpha = (95 + 135 * ((sin(time * 28f) + 1f) * 0.5f)).toInt()
                 gridPaint.color = VectorSprites.withAlpha(dangerColor, alpha)
-                gridPaint.strokeWidth = 3f * tf.scale
-                canvas.drawLine(bx, by + 20f * tf.scale, lx, tf.originY + tf.arenaPxH, gridPaint)
+                gridPaint.strokeWidth = 3.2f * tf.spriteScale
+                canvas.drawLine(bx, by + 20f * tf.spriteScale, lx, tf.heightPx, gridPaint)
             }
             BossLaserState.FIRING -> {
-                val lx = tf.originX + b.laserX * tf.scale
-                val halfW = 16f * tf.scale
-                laserPaint.color = VectorSprites.withAlpha(dangerColor, 145)
-                canvas.drawRect(lx - halfW * 1.5f, by, lx + halfW * 1.5f, tf.originY + tf.arenaPxH, laserPaint)
+                val lx = b.laserX * tf.scaleX
+                val halfW = 16f * tf.spriteScale
+                laserPaint.color = VectorSprites.withAlpha(dangerColor, 150)
+                canvas.drawRect(lx - halfW * 1.5f, by, lx + halfW * 1.5f, tf.heightPx, laserPaint)
                 laserPaint.color = Color.WHITE
-                canvas.drawRect(lx - halfW * 0.45f, by, lx + halfW * 0.45f, tf.originY + tf.arenaPxH, laserPaint)
+                canvas.drawRect(lx - halfW * 0.45f, by, lx + halfW * 0.45f, tf.heightPx, laserPaint)
             }
             BossLaserState.IDLE -> Unit
         }
 
-        sprites.drawBoss(canvas, b, bx, by, tf.scale, engine.profile.selectedTheme)
+        sprites.drawBoss(canvas, b, bx, by, tf.spriteScale, time, engine.profile.selectedTheme)
     }
 
     private fun drawPlayer(
@@ -282,13 +317,12 @@ class GameRenderer {
         time: Float
     ) {
         val p = engine.player
-        // Dash afterimages
         for (ghost in p.afterimages) {
             sprites.drawPlayerShip(
                 canvas = canvas,
-                cx = tf.originX + ghost.x * tf.scale,
-                cy = tf.originY + ghost.y * tf.scale,
-                scale = tf.scale,
+                cx = ghost.x * tf.scaleX,
+                cy = ghost.y * tf.scaleY,
+                scale = tf.spriteScale,
                 chassis = p.chassis,
                 primaryColor = primaryColor,
                 secondaryColor = secondaryColor,
@@ -299,15 +333,15 @@ class GameRenderer {
 
         val invulnBlink = p.invulnTimer > 0f && ((time * 18f).toInt() % 2 == 0)
         val alpha = if (invulnBlink) 115 else 255
-        val px = tf.originX + p.x * tf.scale
-        val py = tf.originY + p.y * tf.scale
+        val px = p.x * tf.scaleX
+        val py = p.y * tf.scaleY
         val pulse = (sin(time * 24f) + 1f) * 0.5f
 
         sprites.drawPlayerShip(
             canvas = canvas,
             cx = px,
             cy = py,
-            scale = tf.scale,
+            scale = tf.spriteScale,
             chassis = p.chassis,
             primaryColor = primaryColor,
             secondaryColor = secondaryColor,
@@ -316,10 +350,10 @@ class GameRenderer {
         )
 
         if (p.wingmanTimer > 0f) {
-            val leftX = (p.x - 40f).coerceAtLeast(WorldCoords.ARENA_LEFT + 8f)
-            val rightX = (p.x + 40f).coerceAtMost(WorldCoords.ARENA_RIGHT - 8f)
-            sprites.drawWingman(canvas, tf.originX + leftX * tf.scale, py - 4f * tf.scale, tf.scale, secondaryColor)
-            sprites.drawWingman(canvas, tf.originX + rightX * tf.scale, py - 4f * tf.scale, tf.scale, secondaryColor)
+            val leftX = (p.x - 40f).coerceAtLeast(WorldCoords.ARENA_LEFT + 8f) * tf.scaleX
+            val rightX = (p.x + 40f).coerceAtMost(WorldCoords.ARENA_RIGHT - 8f) * tf.scaleX
+            sprites.drawWingman(canvas, leftX, py - 4f * tf.spriteScale, tf.spriteScale, secondaryColor)
+            sprites.drawWingman(canvas, rightX, py - 4f * tf.spriteScale, tf.spriteScale, secondaryColor)
         }
     }
 
@@ -329,60 +363,73 @@ class GameRenderer {
         engine: GameEngine,
         primaryColor: Int,
         secondaryColor: Int,
-        dangerColor: Int
+        dangerColor: Int,
+        emerald: Int,
+        time: Float
     ) {
-        val s = tf.scale
+        val s = tf.spriteScale
+        val zigFlip = if (((time * 16f).toInt() % 2) == 0) 1f else -1f
+
         for (p in engine.projectiles) {
-            val px = tf.originX + p.x * s
-            val py = tf.originY + p.y * s
+            val px = p.x * tf.scaleX
+            val py = p.y * tf.scaleY
             when (p.kind) {
                 ProjectileKind.PLAYER_PLASMA -> {
-                    projGlowPaint.color = VectorSprites.withAlpha(primaryColor, 115)
-                    canvas.drawRoundRect(px - 4.2f * s, py - 12f * s, px + 4.2f * s, py + 10f * s, 4f * s, 4f * s, projGlowPaint)
-                    canvas.drawRoundRect(px - 1.8f * s, py - 9f * s, px + 1.8f * s, py + 7f * s, 2f * s, 2f * s, projCorePaint)
+                    projGlowPaint.color = VectorSprites.withAlpha(primaryColor, 130)
+                    canvas.drawRoundRect(px - 4.5f * s, py - 14f * s, px + 4.5f * s, py + 12f * s, 4f * s, 4f * s, projGlowPaint)
+                    canvas.drawRoundRect(px - 1.9f * s, py - 10f * s, px + 1.9f * s, py + 8f * s, 2f * s, 2f * s, projCorePaint)
                 }
                 ProjectileKind.PLAYER_SPREAD -> {
                     val c = 0xFFFFB000.toInt()
-                    projGlowPaint.color = VectorSprites.withAlpha(c, 150)
-                    canvas.drawCircle(px, py, 6.2f * s, projGlowPaint)
-                    canvas.drawCircle(px, py, 2.6f * s, projCorePaint)
+                    projGlowPaint.color = VectorSprites.withAlpha(c, 160)
+                    canvas.drawCircle(px, py, 6.4f * s, projGlowPaint)
+                    canvas.drawCircle(px, py, 2.7f * s, projCorePaint)
                 }
                 ProjectileKind.PLAYER_RAILGUN -> {
-                    val c = 0xFF00FFAA.toInt()
-                    projGlowPaint.color = VectorSprites.withAlpha(c, 140)
-                    canvas.drawRoundRect(px - 6f * s, py - 30f * s, px + 6f * s, py + 24f * s, 5f * s, 5f * s, projGlowPaint)
-                    canvas.drawRoundRect(px - 2.3f * s, py - 27f * s, px + 2.3f * s, py + 20f * s, 2f * s, 2f * s, projCorePaint)
+                    // Mockup C piercing emerald vertical beam
+                    projGlowPaint.color = VectorSprites.withAlpha(emerald, 145)
+                    canvas.drawRoundRect(px - 7f * s, py - 42f * s, px + 7f * s, py + 30f * s, 6f * s, 6f * s, projGlowPaint)
+                    canvas.drawRoundRect(px - 2.4f * s, py - 38f * s, px + 2.4f * s, py + 26f * s, 2f * s, 2f * s, projCorePaint)
                 }
                 ProjectileKind.PLAYER_MISSILE -> {
-                    projGlowPaint.color = VectorSprites.withAlpha(secondaryColor, 165)
+                    projGlowPaint.color = VectorSprites.withAlpha(secondaryColor, 170)
                     canvas.drawCircle(px, py, 6.8f * s, projGlowPaint)
                     canvas.drawCircle(px, py, 3f * s, projCorePaint)
                 }
                 ProjectileKind.ENEMY_PLASMA -> {
-                    projGlowPaint.color = VectorSprites.withAlpha(dangerColor, 145)
-                    canvas.drawRoundRect(px - 4.5f * s, py - 9f * s, px + 4.5f * s, py + 9f * s, 4f * s, 4f * s, projGlowPaint)
-                    canvas.drawCircle(px, py, 2.3f * s, projCorePaint)
+                    // Classic Space Invaders glowing zigzag lightning bolt
+                    boltPath.reset()
+                    boltPath.moveTo(px - 3.5f * s * zigFlip, py - 10f * s)
+                    boltPath.lineTo(px + 3.5f * s * zigFlip, py - 3f * s)
+                    boltPath.lineTo(px - 3.5f * s * zigFlip, py + 3f * s)
+                    boltPath.lineTo(px + 3.5f * s * zigFlip, py + 10f * s)
+
+                    boltPaint.color = VectorSprites.withAlpha(primaryColor, 120)
+                    boltPaint.strokeWidth = 6.5f * s
+                    canvas.drawPath(boltPath, boltPaint)
+
+                    boltPaint.color = 0xFF66F7FF.toInt()
+                    boltPaint.strokeWidth = 2.4f * s
+                    canvas.drawPath(boltPath, boltPaint)
                 }
                 ProjectileKind.ENEMY_HEAVY, ProjectileKind.BOSS_ORB -> {
-                    projGlowPaint.color = VectorSprites.withAlpha(dangerColor, 160)
-                    canvas.drawCircle(px, py, 9f * s, projGlowPaint)
+                    projGlowPaint.color = VectorSprites.withAlpha(dangerColor, 165)
+                    canvas.drawCircle(px, py, 9.2f * s, projGlowPaint)
                     canvas.drawCircle(px, py, 4f * s, projCorePaint)
                 }
             }
         }
     }
 
-    private fun drawParticlesAndTexts(canvas: Canvas, tf: ArenaTransform, engine: GameEngine) {
-        val s = tf.scale
+    private fun drawPixelParticlesAndTexts(canvas: Canvas, tf: ArenaTransform, engine: GameEngine) {
+        val s = tf.spriteScale
         for (pt in engine.particles) {
-            val alpha = ((pt.life / pt.maxLife).coerceIn(0f, 1f) * 240f).toInt()
+            val alpha = ((pt.life / pt.maxLife).coerceIn(0f, 1f) * 245f).toInt()
+            val px = pt.x * tf.scaleX
+            val py = pt.y * tf.scaleY
+            val half = pt.size * s * 0.9f
             particlePaint.color = VectorSprites.withAlpha(pt.colorArgb.toInt(), alpha)
-            canvas.drawCircle(
-                tf.originX + pt.x * s,
-                tf.originY + pt.y * s,
-                pt.size * s,
-                particlePaint
-            )
+            canvas.drawRect(px - half, py - half, px + half, py + half, particlePaint)
         }
 
         textPaint.textSize = 15f * s
@@ -391,8 +438,8 @@ class GameRenderer {
             textPaint.color = VectorSprites.withAlpha(ft.colorArgb.toInt(), alpha)
             canvas.drawText(
                 ft.text,
-                tf.originX + ft.x * s,
-                tf.originY + ft.y * s,
+                ft.x * tf.scaleX,
+                ft.y * tf.scaleY,
                 textPaint
             )
         }

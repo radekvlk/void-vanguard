@@ -148,8 +148,7 @@ class GameCanvasView(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!directTouchDragEnabled) return false
-        val tf = renderer.computeTransform(width, height)
-        val arenaW = tf.arenaPxW.coerceAtLeast(1f)
+        val arenaW = width.coerceAtLeast(1).toFloat()
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

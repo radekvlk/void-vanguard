@@ -91,14 +91,23 @@ enum class BossLaserState {
     FIRING
 }
 
+enum class BossArchetype {
+    CYBER_KRAKEN,
+    IRON_SCORPION,
+    HYDRA_CARRIER,
+    QUANTUM_PHANTOM,
+    OMEGA_INVADER
+}
+
 data class Boss(
     val sector: Int,
     val name: String,
+    val archetype: BossArchetype,
     var x: Float = WorldCoords.WORLD_W * 0.5f,
-    var y: Float = 152f,
+    var y: Float = 156f,
     var vx: Float = 115f,
     val width: Float = 260f,
-    val height: Float = 86f,
+    val height: Float = 90f,
     var coreHp: Int,
     val maxCoreHp: Int,
     val turrets: MutableList<BossTurret>,
@@ -108,6 +117,9 @@ data class Boss(
     var laserX: Float = WorldCoords.WORLD_W * 0.5f,
     var laserTargetX: Float = WorldCoords.WORLD_W * 0.5f,
     var barrageTimer: Float = 1.4f,
+    var specialTimer: Float = 4.0f,
+    var blinkTelegraphTimer: Float = 0f,
+    var blinkTargetX: Float = WorldCoords.WORLD_W * 0.5f,
     var stunnedTimer: Float = 0f,
     var hitFlashTimer: Float = 0f
 ) {

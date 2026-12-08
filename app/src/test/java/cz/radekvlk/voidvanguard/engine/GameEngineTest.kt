@@ -91,18 +91,18 @@ class GameEngineTest {
     }
 
     @Test
-    fun `boss wave spawns boss and defeating wave 5 opens sector clear`() {
+    fun `boss wave spawns on wave 4 and defeating boss opens level clear`() {
         val engine = GameEngine(Random(5))
         engine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false))
-        // Clear wave 1..4 quickly by advancing state through steps
-        for (w in 1..4) {
+        // Clear wave 1..3 quickly by advancing state through steps
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
             engine.enemies.clear()
             engine.step(0.016f, PlayerInput())
-            // wait out wave transition timer (1.15s)
             repeat(30) { engine.step(0.05f, PlayerInput()) }
         }
-        assertEquals(5, engine.waveInSector)
+        assertEquals(WaveDirector.WAVES_PER_LEVEL, engine.waveInSector)
         assertNotNull(engine.boss)
+        assertEquals(BossArchetype.CYBER_KRAKEN, engine.boss!!.archetype)
 
         // Defeat boss
         val b = engine.boss!!
@@ -119,5 +119,36 @@ class GameEngineTest {
         assertEquals(2, engine.sector)
         assertEquals(1, engine.waveInSector)
         assertEquals(GamePhase.PLAYING, engine.phase)
+    }
+
+    @Test
+    fun `hydra carrier spawns mini drone escorts and quantum phantom blinks`() {
+        val engine = GameEngine(Random(9))
+        engine.startRun(GameMode.CAMPAIGN, 3, PlayerProfile(autoFireEnabled = false))
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        assertEquals(BossArchetype.HYDRA_CARRIER, engine.boss!!.archetype)
+        engine.boss!!.specialTimer = 0.01f
+        engine.step(0.03f, PlayerInput())
+        assertTrue(engine.enemies.any { it.type == EnemyType.MINI_DRONE })
+
+        // Level 4 Quantum Phantom blink
+        engine.startRun(GameMode.CAMPAIGN, 4, PlayerProfile(autoFireEnabled = false))
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        val phantom = engine.boss!!
+        assertEquals(BossArchetype.QUANTUM_PHANTOM, phantom.archetype)
+        val initialX = phantom.x
+        phantom.specialTimer = 0.01f
+        engine.step(0.03f, PlayerInput())
+        assertTrue(phantom.blinkTelegraphTimer > 0f)
+        repeat(20) { engine.step(0.05f, PlayerInput()) }
+        assertTrue(phantom.x != initialX)
     }
 }
