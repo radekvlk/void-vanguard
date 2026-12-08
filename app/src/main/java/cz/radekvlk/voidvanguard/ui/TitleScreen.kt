@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cz.radekvlk.voidvanguard.BuildConfig
 import cz.radekvlk.voidvanguard.engine.WaveDirector
 import cz.radekvlk.voidvanguard.model.FoldLayoutInfo
 import cz.radekvlk.voidvanguard.model.FoldPosture
@@ -51,7 +52,8 @@ fun TitleScreen(
     foldInfo: FoldLayoutInfo,
     onStartGame: (GameMode, Int) -> Unit,
     onOpenHangar: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onCheckUpdates: () -> Unit
 ) {
     val colors = profile.selectedTheme.toVoidColors()
     var selectedSector by remember(profile.highestUnlockedSector) {
@@ -104,6 +106,7 @@ fun TitleScreen(
                         onStartGame = onStartGame,
                         onOpenHangar = onOpenHangar,
                         onOpenSettings = onOpenSettings,
+                        onCheckUpdates = onCheckUpdates,
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
@@ -137,6 +140,7 @@ fun TitleScreen(
                         onStartGame = onStartGame,
                         onOpenHangar = onOpenHangar,
                         onOpenSettings = onOpenSettings,
+                        onCheckUpdates = onCheckUpdates,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp)
@@ -231,6 +235,7 @@ private fun TitleLaunchColumn(
     onStartGame: (GameMode, Int) -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
+    onCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sectorDef = WaveDirector.sectorFor(selectedSector)
@@ -338,6 +343,14 @@ private fun TitleLaunchColumn(
                     modifier = Modifier.weight(1f)
                 )
             }
+            NeonActionButton(
+                label = "GITHUB UPDATE (v${BuildConfig.VERSION_NAME})",
+                accentColor = Color(0xFFFFE066),
+                onClick = onCheckUpdates,
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 13.sp,
+                verticalPadding = 11.dp
+            )
         }
     }
 }

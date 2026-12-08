@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+}
+
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -18,12 +27,32 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        val storeFileName = keystoreProperties.getProperty("storeFile") ?: "voidvanguard-release.keystore"
+        val storePass = keystoreProperties.getProperty("storePassword") ?: System.getenv("VOIDVANGUARD_STORE_PASS")
+        val keyAliasProp = keystoreProperties.getProperty("keyAlias") ?: "voidvanguard"
+        val keyPass = keystoreProperties.getProperty("keyPassword") ?: System.getenv("VOIDVANGUARD_KEY_PASS")
+        val ksFile = file(storeFileName)
+        if (ksFile.exists() && !storePass.isNullOrBlank() && !keyPass.isNullOrBlank()) {
+            create("release") {
+                storeFile = ksFile
+                storePassword = storePass
+                keyAlias = keyAliasProp
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
         release {
+            val releaseSigning = signingConfigs.findByName("release")
+            if (releaseSigning != null) {
+                signingConfig = releaseSigning
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -31,6 +60,13 @@ android {
                 "proguard-rules.pro"
             )
         }
+    }
+
+    val releaseRequested = gradle.startParameter.taskNames.any {
+        it.contains("Release", ignoreCase = true)
+    }
+    if (releaseRequested && signingConfigs.findByName("release") == null) {
+        throw GradleException("Release signing keystore is not configured; refusing to fall back to debug keystore.")
     }
 
     compileOptions {
@@ -66,7 +102,7 @@ android {
             if (variant.buildType.name == "debug") {
                 output?.outputFileName = "VoidVanguard_v${defaultConfig.versionName}-debug.apk"
             } else if (variant.buildType.name == "release") {
-                output?.outputFileName = "VoidVanguard_v${defaultConfig.versionName}-release.apk"
+                output?.outputFileName = "VoidVanguard_v${defaultConfig.versionName}.apk"
             }
         }
     }

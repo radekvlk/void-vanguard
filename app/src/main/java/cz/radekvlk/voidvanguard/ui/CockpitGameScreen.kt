@@ -79,6 +79,7 @@ fun CockpitGameScreen(
     val colors = profile.selectedTheme.toVoidColors()
     var hud by remember { mutableStateOf(engine.snapshotHud()) }
     var showSettings by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
     var outcomeRecordedForPhase by remember { mutableStateOf<GamePhase?>(null) }
 
     val canvasView = remember {
@@ -237,7 +238,18 @@ fun CockpitGameScreen(
             SettingsOverlay(
                 profile = profile,
                 onUpdateProfile = onUpdateProfile,
+                onCheckUpdates = {
+                    showSettings = false
+                    showUpdateDialog = true
+                },
                 onDismiss = { showSettings = false }
+            )
+        }
+
+        if (showUpdateDialog) {
+            OtaUpdateDialog(
+                profile = profile,
+                onDismiss = { showUpdateDialog = false }
             )
         }
     }

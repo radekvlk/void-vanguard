@@ -24,6 +24,7 @@ import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.ui.CockpitGameScreen
 import cz.radekvlk.voidvanguard.ui.HangarScreen
+import cz.radekvlk.voidvanguard.ui.OtaUpdateDialog
 import cz.radekvlk.voidvanguard.ui.SettingsOverlay
 import cz.radekvlk.voidvanguard.ui.TitleScreen
 import cz.radekvlk.voidvanguard.ui.rememberFoldLayoutInfo
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
             var profile by remember { mutableStateOf(initialProfile) }
             var screen by remember { mutableStateOf(AppScreen.TITLE) }
             var showSettings by remember { mutableStateOf(false) }
+            var showUpdateDialog by remember { mutableStateOf(false) }
             var lastMode by remember { mutableStateOf(GameMode.CAMPAIGN) }
             var lastStartSector by remember { mutableIntStateOf(1) }
 
@@ -79,8 +81,9 @@ class MainActivity : ComponentActivity() {
                 screen = AppScreen.PLAYING
             }
 
-            BackHandler(enabled = screen != AppScreen.TITLE || showSettings) {
+            BackHandler(enabled = screen != AppScreen.TITLE || showSettings || showUpdateDialog) {
                 when {
+                    showUpdateDialog -> showUpdateDialog = false
                     showSettings -> showSettings = false
                     screen == AppScreen.HANGAR -> screen = AppScreen.TITLE
                     screen == AppScreen.PLAYING -> {
@@ -101,7 +104,8 @@ class MainActivity : ComponentActivity() {
                             foldInfo = foldInfo,
                             onStartGame = launchRun,
                             onOpenHangar = { screen = AppScreen.HANGAR },
-                            onOpenSettings = { showSettings = true }
+                            onOpenSettings = { showSettings = true },
+                            onCheckUpdates = { showUpdateDialog = true }
                         )
                     }
                     AppScreen.HANGAR -> {
@@ -155,7 +159,18 @@ class MainActivity : ComponentActivity() {
                     SettingsOverlay(
                         profile = profile,
                         onUpdateProfile = updateProfile,
+                        onCheckUpdates = {
+                            showSettings = false
+                            showUpdateDialog = true
+                        },
                         onDismiss = { showSettings = false }
+                    )
+                }
+
+                if (showUpdateDialog) {
+                    OtaUpdateDialog(
+                        profile = profile,
+                        onDismiss = { showUpdateDialog = false }
                     )
                 }
             }

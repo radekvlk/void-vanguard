@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cz.radekvlk.voidvanguard.BuildConfig
 import cz.radekvlk.voidvanguard.model.ControlLayoutMode
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.model.HudSnapshot
@@ -185,6 +186,7 @@ private fun StatCell(label: String, value: String, color: Color) {
 fun SettingsOverlay(
     profile: PlayerProfile,
     onUpdateProfile: (PlayerProfile) -> Unit,
+    onCheckUpdates: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val colors = profile.selectedTheme.toVoidColors()
@@ -289,6 +291,15 @@ fun SettingsOverlay(
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
+                if (onCheckUpdates != null) {
+                    NeonActionButton(
+                        label = "CHECK GITHUB UPDATES (v${BuildConfig.VERSION_NAME})",
+                        accentColor = Color(0xFFFFE066),
+                        onClick = onCheckUpdates,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
                 NeonActionButton(
                     label = "DONE",
                     accentColor = colors.primary,
