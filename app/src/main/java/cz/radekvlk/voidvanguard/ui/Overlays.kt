@@ -1,0 +1,343 @@
+package cz.radekvlk.voidvanguard.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cz.radekvlk.voidvanguard.model.ControlLayoutMode
+import cz.radekvlk.voidvanguard.model.GamePhase
+import cz.radekvlk.voidvanguard.model.HudSnapshot
+import cz.radekvlk.voidvanguard.model.PlayerProfile
+import cz.radekvlk.voidvanguard.ui.theme.NeonActionButton
+import cz.radekvlk.voidvanguard.ui.theme.NeonPanel
+import cz.radekvlk.voidvanguard.ui.theme.VoidColors
+import cz.radekvlk.voidvanguard.ui.theme.toVoidColors
+import kotlin.math.roundToInt
+
+@Composable
+fun GamePhaseOverlay(
+    hud: HudSnapshot,
+    profile: PlayerProfile,
+    onResume: () -> Unit,
+    onNextSector: () -> Unit,
+    onRestart: () -> Unit,
+    onOpenHangar: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onExitToTitle: () -> Unit
+) {
+    val colors = profile.selectedTheme.toVoidColors()
+    val title: String
+    val subtitle: String
+    val accent: Color
+
+    when (hud.phase) {
+        GamePhase.PAUSED -> {
+            title = "SYSTEM PAUSED"
+            subtitle = "SECTOR ${hud.sector} • WAVE ${hud.waveInSector}"
+            accent = colors.primary
+        }
+        GamePhase.SECTOR_CLEAR -> {
+            title = "SECTOR ${hud.sector} CLEARED"
+            subtitle = "BUNKERS REPAIRED • PREPARE FOR SECTOR ${hud.sector + 1}"
+            accent = colors.shield
+        }
+        GamePhase.VICTORY -> {
+            title = "VOID SOVEREIGN DEFEATED"
+            subtitle = "ALL 5 SECTORS LIBERATED"
+            accent = colors.shield
+        }
+        GamePhase.GAME_OVER -> {
+            title = "HULL BREACH"
+            subtitle = "FINAL TELEMETRY • SECTOR ${hud.sector} WAVE ${hud.waveInSector}"
+            accent = colors.danger
+        }
+        else -> return
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.78f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        NeonPanel(
+            borderColor = accent,
+            panelColor = colors.panel,
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(0.9f)
+                .padding(16.dp),
+            borderAlpha = 0.85f
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = title,
+                    color = accent,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.5.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = subtitle,
+                    color = colors.textMuted,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    StatCell("SCORE", "${hud.score}", colors.primary)
+                    StatCell("BEST", "${hud.bestScore}", colors.textPrimary)
+                    StatCell("CORES", "+${hud.runStarCores}", Color(0xFFFFE066))
+                }
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                when (hud.phase) {
+                    GamePhase.PAUSED -> {
+                        NeonActionButton("RESUME", colors.primary, onResume, Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(10.dp))
+                        NeonActionButton("SETTINGS", colors.secondary, onOpenSettings, Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(10.dp))
+                        NeonActionButton("RESTART RUN", colors.shield, onRestart, Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(10.dp))
+                        NeonActionButton("EXIT TO COMMAND", colors.danger, onExitToTitle, Modifier.fillMaxWidth())
+                    }
+                    GamePhase.SECTOR_CLEAR -> {
+                        NeonActionButton("LAUNCH SECTOR ${hud.sector + 1}", colors.shield, onNextSector, Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(10.dp))
+                        NeonActionButton("EXIT TO COMMAND", colors.primary, onExitToTitle, Modifier.fillMaxWidth())
+                    }
+                    GamePhase.VICTORY, GamePhase.GAME_OVER -> {
+                        NeonActionButton("PLAY AGAIN", colors.primary, onRestart, Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(10.dp))
+                        NeonActionButton("HANGAR & UPGRADES", colors.secondary, onOpenHangar, Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(10.dp))
+                        NeonActionButton("COMMAND DECK", colors.shield, onExitToTitle, Modifier.fillMaxWidth())
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatCell(label: String, value: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = label,
+            color = Color(0xFF7B90A8),
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace
+        )
+        Text(
+            text = value,
+            color = color,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+}
+
+@Composable
+fun SettingsOverlay(
+    profile: PlayerProfile,
+    onUpdateProfile: (PlayerProfile) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = profile.selectedTheme.toVoidColors()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.82f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        NeonPanel(
+            borderColor = colors.primary,
+            panelColor = colors.panel,
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth(0.92f)
+                .padding(16.dp),
+            borderAlpha = 0.85f
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(22.dp)
+            ) {
+                Text(
+                    text = "SYSTEM SETTINGS",
+                    color = colors.primary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.4.sp
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                SettingToggleRow(
+                    title = "Auto-Fire Weapons",
+                    subtitle = "Automatically fire while maneuvering (Fold 8 recommended)",
+                    checked = profile.autoFireEnabled,
+                    colors = colors,
+                    onCheckedChange = { onUpdateProfile(profile.copy(autoFireEnabled = it)) }
+                )
+
+                SettingToggleRow(
+                    title = "Tactical Cockpit Layout",
+                    subtitle = "Unfolded side wings keep thumbs outside the arena",
+                    checked = profile.controlLayoutMode == ControlLayoutMode.COCKPIT,
+                    colors = colors,
+                    onCheckedChange = { isCockpit ->
+                        onUpdateProfile(
+                            profile.copy(
+                                controlLayoutMode = if (isCockpit) ControlLayoutMode.COCKPIT else ControlLayoutMode.FULL_BLEED
+                            )
+                        )
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Thumb Drag Sensitivity: ${(profile.dragSensitivity * 100).roundToInt()}%",
+                    color = colors.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace
+                )
+                Slider(
+                    value = profile.dragSensitivity,
+                    onValueChange = { onUpdateProfile(profile.copy(dragSensitivity = it)) },
+                    valueRange = 0.7f..2.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = colors.primary,
+                        activeTrackColor = colors.primary,
+                        inactiveTrackColor = colors.primary.copy(alpha = 0.2f)
+                    )
+                )
+
+                SettingToggleRow(
+                    title = "Synth Audio SFX",
+                    subtitle = "Procedural retro-sci-fi synthesizer & heartbeat bass",
+                    checked = profile.sfxEnabled,
+                    colors = colors,
+                    onCheckedChange = { onUpdateProfile(profile.copy(sfxEnabled = it)) }
+                )
+
+                SettingToggleRow(
+                    title = "Fold 8 Haptic Feedback",
+                    subtitle = "Tactile composition feedback on fire, dash & explosions",
+                    checked = profile.hapticsEnabled,
+                    colors = colors,
+                    onCheckedChange = { onUpdateProfile(profile.copy(hapticsEnabled = it)) }
+                )
+
+                SettingToggleRow(
+                    title = "Camera Impact Shake",
+                    subtitle = "Micro-shake on EMP, explosions & boss impacts",
+                    checked = profile.screenShakeEnabled,
+                    colors = colors,
+                    onCheckedChange = { onUpdateProfile(profile.copy(screenShakeEnabled = it)) }
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                NeonActionButton(
+                    label = "DONE",
+                    accentColor = colors.primary,
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    colors: VoidColors,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                color = colors.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = subtitle,
+                color = colors.textMuted,
+                fontSize = 11.sp
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = colors.primary,
+                uncheckedThumbColor = colors.textMuted,
+                uncheckedTrackColor = colors.panel
+            )
+        )
+    }
+}

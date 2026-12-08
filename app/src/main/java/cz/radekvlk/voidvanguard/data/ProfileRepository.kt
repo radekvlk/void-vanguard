@@ -1,0 +1,168 @@
+package cz.radekvlk.voidvanguard.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import cz.radekvlk.voidvanguard.model.ControlLayoutMode
+import cz.radekvlk.voidvanguard.model.GameMode
+import cz.radekvlk.voidvanguard.model.PlayerProfile
+import cz.radekvlk.voidvanguard.model.ShipChassis
+import cz.radekvlk.voidvanguard.model.UpgradeLevels
+import cz.radekvlk.voidvanguard.model.UpgradeType
+import cz.radekvlk.voidvanguard.model.VisualTheme
+
+interface ProfileStore {
+    fun load(): PlayerProfile
+    fun save(profile: PlayerProfile)
+}
+
+class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    override fun load(): PlayerProfile {
+        val unlockedRaw = prefs.getStringSet(KEY_UNLOCKED_CHASSIS, setOf(ShipChassis.VANGUARD.name))
+            ?: setOf(ShipChassis.VANGUARD.name)
+        val unlockedChassis = unlockedRaw.mapNotNull { name ->
+            runCatching { ShipChassis.valueOf(name) }.getOrNull()
+        }.toSet().ifEmpty { setOf(ShipChassis.VANGUARD) }
+
+        val selectedChassis = prefs.getString(KEY_SELECTED_CHASSIS, ShipChassis.VANGUARD.name)
+            ?.let { runCatching { ShipChassis.valueOf(it) }.getOrNull() }
+            ?.takeIf { it in unlockedChassis }
+            ?: ShipChassis.VANGUARD
+
+        val selectedTheme = prefs.getString(KEY_SELECTED_THEME, VisualTheme.CYBER_CYAN.name)
+            ?.let { runCatching { VisualTheme.valueOf(it) }.getOrNull() }
+            ?: VisualTheme.CYBER_CYAN
+
+        val layoutMode = prefs.getString(KEY_CONTROL_LAYOUT, ControlLayoutMode.COCKPIT.name)
+            ?.let { runCatching { ControlLayoutMode.valueOf(it) }.getOrNull() }
+            ?: ControlLayoutMode.COCKPIT
+
+        return PlayerProfile(
+            starCores = prefs.getInt(KEY_STAR_CORES, 0).coerceAtLeast(0),
+            campaignBestScore = prefs.getInt(KEY_CAMPAIGN_BEST, 0).coerceAtLeast(0),
+            endlessBestScore = prefs.getInt(KEY_ENDLESS_BEST, 0).coerceAtLeast(0),
+            highestUnlockedSector = prefs.getInt(KEY_HIGHEST_SECTOR, 1).coerceIn(1, 5),
+            selectedChassis = selectedChassis,
+            unlockedChassis = unlockedChassis,
+            selectedTheme = selectedTheme,
+            upgrades = UpgradeLevels(
+                fireRate = prefs.getInt(KEY_UPG_FIRE, 0).coerceIn(0, 5),
+                hullPlating = prefs.getInt(KEY_UPG_HULL, 0).coerceIn(0, 5),
+                dashCooldown = prefs.getInt(KEY_UPG_DASH, 0).coerceIn(0, 5),
+                empCharge = prefs.getInt(KEY_UPG_EMP, 0).coerceIn(0, 5),
+                bunkerArmor = prefs.getInt(KEY_UPG_BUNKER, 0).coerceIn(0, 5),
+                coreMagnet = prefs.getInt(KEY_UPG_MAGNET, 0).coerceIn(0, 5)
+            ),
+            autoFireEnabled = prefs.getBoolean(KEY_AUTO_FIRE, true),
+            controlLayoutMode = layoutMode,
+            dragSensitivity = prefs.getFloat(KEY_DRAG_SENSITIVITY, 1.15f).coerceIn(0.6f, 2.2f),
+            hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
+            sfxEnabled = prefs.getBoolean(KEY_SFX, true),
+            screenShakeEnabled = prefs.getBoolean(KEY_SCREEN_SHAKE, true)
+        )
+    }
+
+    override fun save(profile: PlayerProfile) {
+        prefs.edit()
+            .putInt(KEY_STAR_CORES, profile.starCores)
+            .putInt(KEY_CAMPAIGN_BEST, profile.campaignBestScore)
+            .putInt(KEY_ENDLESS_BEST, profile.endlessBestScore)
+            .putInt(KEY_HIGHEST_SECTOR, profile.highestUnlockedSector.coerceIn(1, 5))
+            .putString(KEY_SELECTED_CHASSIS, profile.selectedChassis.name)
+            .putStringSet(KEY_UNLOCKED_CHASSIS, profile.unlockedChassis.map { it.name }.toSet())
+            .putString(KEY_SELECTED_THEME, profile.selectedTheme.name)
+            .putInt(KEY_UPG_FIRE, profile.upgrades.fireRate)
+            .putInt(KEY_UPG_HULL, profile.upgrades.hullPlating)
+            .putInt(KEY_UPG_DASH, profile.upgrades.dashCooldown)
+            .putInt(KEY_UPG_EMP, profile.upgrades.empCharge)
+            .putInt(KEY_UPG_BUNKER, profile.upgrades.bunkerArmor)
+            .putInt(KEY_UPG_MAGNET, profile.upgrades.coreMagnet)
+            .putBoolean(KEY_AUTO_FIRE, profile.autoFireEnabled)
+            .putString(KEY_CONTROL_LAYOUT, profile.controlLayoutMode.name)
+            .putFloat(KEY_DRAG_SENSITIVITY, profile.dragSensitivity)
+            .putBoolean(KEY_HAPTICS, profile.hapticsEnabled)
+            .putBoolean(KEY_SFX, profile.sfxEnabled)
+            .putBoolean(KEY_SCREEN_SHAKE, profile.screenShakeEnabled)
+            .apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "void_vanguard_profile"
+        private const val KEY_STAR_CORES = "star_cores"
+        private const val KEY_CAMPAIGN_BEST = "campaign_best"
+        private const val KEY_ENDLESS_BEST = "endless_best"
+        private const val KEY_HIGHEST_SECTOR = "highest_sector"
+        private const val KEY_SELECTED_CHASSIS = "selected_chassis"
+        private const val KEY_UNLOCKED_CHASSIS = "unlocked_chassis"
+        private const val KEY_SELECTED_THEME = "selected_theme"
+        private const val KEY_UPG_FIRE = "upg_fire"
+        private const val KEY_UPG_HULL = "upg_hull"
+        private const val KEY_UPG_DASH = "upg_dash"
+        private const val KEY_UPG_EMP = "upg_emp"
+        private const val KEY_UPG_BUNKER = "upg_bunker"
+        private const val KEY_UPG_MAGNET = "upg_magnet"
+        private const val KEY_AUTO_FIRE = "auto_fire"
+        private const val KEY_CONTROL_LAYOUT = "control_layout"
+        private const val KEY_DRAG_SENSITIVITY = "drag_sensitivity"
+        private const val KEY_HAPTICS = "haptics"
+        private const val KEY_SFX = "sfx"
+        private const val KEY_SCREEN_SHAKE = "screen_shake"
+    }
+}
+
+object ProfileMutations {
+    fun purchaseUpgrade(profile: PlayerProfile, type: UpgradeType): PlayerProfile? {
+        val current = profile.upgrades.levelOf(type)
+        val cost = type.nextCost(current) ?: return null
+        if (profile.starCores < cost) return null
+        return profile.copy(
+            starCores = profile.starCores - cost,
+            upgrades = profile.upgrades.incremented(type)
+        )
+    }
+
+    fun unlockOrSelectChassis(profile: PlayerProfile, chassis: ShipChassis): PlayerProfile? {
+        if (chassis in profile.unlockedChassis) {
+            return profile.copy(selectedChassis = chassis)
+        }
+        if (profile.starCores < chassis.unlockCost) return null
+        return profile.copy(
+            starCores = profile.starCores - chassis.unlockCost,
+            unlockedChassis = profile.unlockedChassis + chassis,
+            selectedChassis = chassis
+        )
+    }
+
+    fun recordRunOutcome(
+        profile: PlayerProfile,
+        mode: GameMode,
+        score: Int,
+        earnedCores: Int,
+        reachedSector: Int,
+        victory: Boolean
+    ): PlayerProfile {
+        val unlockedSector = if (mode == GameMode.CAMPAIGN) {
+            val next = if (victory) 5 else reachedSector
+            maxOf(profile.highestUnlockedSector, next).coerceIn(1, 5)
+        } else {
+            profile.highestUnlockedSector
+        }
+        return profile.copy(
+            starCores = profile.starCores + earnedCores,
+            campaignBestScore = if (mode == GameMode.CAMPAIGN) {
+                maxOf(profile.campaignBestScore, score)
+            } else {
+                profile.campaignBestScore
+            },
+            endlessBestScore = if (mode == GameMode.ENDLESS) {
+                maxOf(profile.endlessBestScore, score)
+            } else {
+                profile.endlessBestScore
+            },
+            highestUnlockedSector = unlockedSector
+        )
+    }
+}

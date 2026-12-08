@@ -1,0 +1,295 @@
+package cz.radekvlk.voidvanguard.engine
+
+import cz.radekvlk.voidvanguard.model.ShipChassis
+import cz.radekvlk.voidvanguard.model.WeaponType
+import kotlin.math.abs
+
+data class Afterimage(
+    var x: Float,
+    var y: Float,
+    var alpha: Float
+)
+
+data class PlayerShip(
+    var x: Float = WorldCoords.WORLD_W * 0.5f,
+    val y: Float = WorldCoords.PLAYER_Y,
+    val radius: Float = 25f,
+    var vx: Float = 0f,
+    var lives: Int = 3,
+    var maxLives: Int = 4,
+    var chassis: ShipChassis = ShipChassis.VANGUARD,
+    var weapon: WeaponType = WeaponType.TWIN_PLASMA,
+    var weaponTimer: Float = 0f,
+    val weaponMaxDuration: Float = 15f,
+    var wingmanTimer: Float = 0f,
+    var fireCooldown: Float = 0f,
+    var dashCooldown: Float = 0f,
+    var dashCooldownMax: Float = 2.6f,
+    var dashActiveTimer: Float = 0f,
+    var dashDirection: Float = 1f,
+    var invulnTimer: Float = 0f,
+    var empCharge: Float = 0.25f,
+    var lastMoveSign: Float = 1f,
+    val afterimages: MutableList<Afterimage> = mutableListOf()
+)
+
+enum class EnemyType(
+    val baseHp: Int,
+    val radius: Float,
+    val scoreValue: Int
+) {
+    SCOUT(1, 18f, 110),
+    STRIKER(2, 20f, 160),
+    AEGIS(2, 22f, 220),
+    SPLITTER(2, 23f, 240),
+    MINI_DRONE(1, 13f, 90),
+    WEAVER(2, 20f, 250)
+}
+
+enum class EnemyState {
+    FORMATION,
+    DIVING,
+    BLINK_TELEGRAPH
+}
+
+data class Enemy(
+    val id: Int,
+    val type: EnemyType,
+    var x: Float,
+    var y: Float,
+    var homeX: Float,
+    var homeY: Float,
+    var hp: Int,
+    val maxHp: Int,
+    var frontShieldHp: Int = 0,
+    var state: EnemyState = EnemyState.FORMATION,
+    var diveTime: Float = 0f,
+    var divePhase: Float = 0f,
+    var blinkTimer: Float = 0f,
+    var blinkTargetX: Float = x,
+    var blinkTargetY: Float = y,
+    var stunnedTimer: Float = 0f,
+    var hitFlashTimer: Float = 0f,
+    var fireTelegraphTimer: Float = 0f
+)
+
+data class BossTurret(
+    val id: Int,
+    var offsetX: Float,
+    var offsetY: Float,
+    var hp: Int,
+    val maxHp: Int,
+    var fireTimer: Float = 1.2f,
+    var hitFlash: Float = 0f
+) {
+    val isAlive: Boolean get() = hp > 0
+}
+
+enum class BossLaserState {
+    IDLE,
+    TELEGRAPH,
+    FIRING
+}
+
+data class Boss(
+    val sector: Int,
+    val name: String,
+    var x: Float = WorldCoords.WORLD_W * 0.5f,
+    var y: Float = 152f,
+    var vx: Float = 115f,
+    val width: Float = 260f,
+    val height: Float = 86f,
+    var coreHp: Int,
+    val maxCoreHp: Int,
+    val turrets: MutableList<BossTurret>,
+    var phase: Int = 1,
+    var laserState: BossLaserState = BossLaserState.IDLE,
+    var laserTimer: Float = 3.2f,
+    var laserX: Float = WorldCoords.WORLD_W * 0.5f,
+    var laserTargetX: Float = WorldCoords.WORLD_W * 0.5f,
+    var barrageTimer: Float = 1.4f,
+    var stunnedTimer: Float = 0f,
+    var hitFlashTimer: Float = 0f
+) {
+    val totalHp: Int get() = coreHp + turrets.sumOf { it.hp.coerceAtLeast(0) }
+    val totalMaxHp: Int get() = maxCoreHp + turrets.sumOf { it.maxHp }
+    val hpFraction: Float get() = if (totalMaxHp > 0) totalHp.toFloat() / totalMaxHp else 0f
+}
+
+data class Ufo(
+    var x: Float,
+    var y: Float = WorldCoords.UFO_Y,
+    var vx: Float,
+    var hp: Int = 2,
+    val radius: Float = 26f,
+    var hitFlash: Float = 0f
+)
+
+enum class ProjectileKind {
+    PLAYER_PLASMA,
+    PLAYER_SPREAD,
+    PLAYER_RAILGUN,
+    PLAYER_MISSILE,
+    ENEMY_PLASMA,
+    ENEMY_HEAVY,
+    BOSS_ORB
+}
+
+data class Projectile(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    val fromPlayer: Boolean,
+    val kind: ProjectileKind,
+    val damage: Int = 1,
+    val radius: Float = 5f,
+    var pierceRemaining: Int = 1,
+    var life: Float = 4f,
+    val hitEnemyIds: MutableSet<Int> = mutableSetOf()
+)
+
+class Bunker(
+    val centerX: Float,
+    val centerY: Float,
+    val cols: Int = 16,
+    val rows: Int = 8,
+    val cellSize: Float = 7.5f,
+    val maxCellHp: Int = 2
+) {
+    val cells: IntArray = IntArray(cols * rows)
+
+    val width: Float get() = cols * cellSize
+    val height: Float get() = rows * cellSize
+    val left: Float get() = centerX - width * 0.5f
+    val top: Float get() = centerY - height * 0.5f
+
+    init {
+        reset(maxCellHp)
+    }
+
+    fun reset(cellHp: Int = maxCellHp) {
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val topBevel = r == 0 && (c <= 1 || c >= cols - 2)
+                val bottomArch = r >= rows - 2 && c in 5 until (cols - 5)
+                val innerArch = r == rows - 3 && c in 6 until (cols - 6)
+                cells[r * cols + c] = if (topBevel || bottomArch || innerArch) 0 else cellHp
+            }
+        }
+    }
+
+    fun cellAt(row: Int, col: Int): Int = cells[row * cols + col]
+
+    fun hitTestAndErode(wx: Float, wy: Float, blastRadius: Float, damage: Int): Boolean {
+        if (wx < left - blastRadius || wx > left + width + blastRadius) return false
+        if (wy < top - blastRadius || wy > top + height + blastRadius) return false
+
+        var hit = false
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val idx = r * cols + c
+                if (cells[idx] <= 0) continue
+                val cx = left + (c + 0.5f) * cellSize
+                val cy = top + (r + 0.5f) * cellSize
+                if (abs(wx - cx) <= cellSize * 0.65f + blastRadius * 0.55f &&
+                    abs(wy - cy) <= cellSize * 0.65f + blastRadius * 0.55f
+                ) {
+                    hit = true
+                    break
+                }
+            }
+            if (hit) break
+        }
+        if (!hit) return false
+
+        erodeAt(wx, wy, blastRadius, damage)
+        return true
+    }
+
+    fun erodeAt(wx: Float, wy: Float, blastRadius: Float, damage: Int) {
+        val rSq = blastRadius * blastRadius
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val idx = r * cols + c
+                if (cells[idx] <= 0) continue
+                val cx = left + (c + 0.5f) * cellSize
+                val cy = top + (r + 0.5f) * cellSize
+                val dx = cx - wx
+                val dy = cy - wy
+                if (dx * dx + dy * dy <= rSq) {
+                    cells[idx] = (cells[idx] - damage).coerceAtLeast(0)
+                }
+            }
+        }
+    }
+
+    fun repairFraction(fraction: Float) {
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                val topBevel = r == 0 && (c <= 1 || c >= cols - 2)
+                val bottomArch = r >= rows - 2 && c in 5 until (cols - 5)
+                val innerArch = r == rows - 3 && c in 6 until (cols - 6)
+                if (topBevel || bottomArch || innerArch) continue
+                val idx = r * cols + c
+                if (cells[idx] < maxCellHp) {
+                    val threshold = ((r * 7 + c * 13) % 100) / 100f
+                    if (threshold < fraction) {
+                        cells[idx] = (cells[idx] + 1).coerceAtMost(maxCellHp)
+                    }
+                }
+            }
+        }
+    }
+
+    fun aliveCellsCount(): Int = cells.count { it > 0 }
+}
+
+enum class PowerUpType(val label: String, val accentArgb: Long) {
+    WEAPON_SPREAD("VULCAN", 0xFFFFB000L),
+    WEAPON_RAILGUN("RAILGUN", 0xFF00FFAAL),
+    WEAPON_HOMING("SEEKERS", 0xFFFF3DF0L),
+    WINGMAN("WINGMAN", 0xFF00F0FFL),
+    SHIELD_REPAIR("+SHIELD", 0xFF18FF9CL),
+    STAR_CORE("CORE", 0xFFFFE066L)
+}
+
+data class PowerUp(
+    var x: Float,
+    var y: Float,
+    var vy: Float,
+    val type: PowerUpType,
+    val value: Int = 5,
+    val radius: Float = 16f
+)
+
+data class Particle(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var life: Float,
+    val maxLife: Float,
+    val size: Float,
+    val colorArgb: Long
+)
+
+data class Shockwave(
+    var x: Float,
+    var y: Float,
+    var radius: Float,
+    val maxRadius: Float,
+    var life: Float,
+    val maxLife: Float,
+    val colorArgb: Long,
+    val isEmp: Boolean = false
+)
+
+data class FloatingText(
+    var x: Float,
+    var y: Float,
+    val text: String,
+    var life: Float,
+    val maxLife: Float,
+    val colorArgb: Long
+)
