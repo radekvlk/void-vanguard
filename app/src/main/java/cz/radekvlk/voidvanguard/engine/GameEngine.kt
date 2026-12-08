@@ -81,6 +81,9 @@ class GameEngine(
     private var hitStopTimer = 0f
     private var waveTransitionTimer = 0f
     private var pendingNextWave = false
+    private val pendingEnemiesToAdd = mutableListOf<Enemy>()
+    private var pendingClearEnemyProjectiles = false
+    private var pendingClearBossDrones = false
 
     private val soundQueue = ArrayDeque<SoundEvent>(32)
     private val hapticQueue = ArrayDeque<HapticEvent>(16)
@@ -109,6 +112,9 @@ class GameEngine(
         elapsedTime = 0f
         pendingNextWave = false
         waveTransitionTimer = 0f
+        pendingEnemiesToAdd.clear()
+        pendingClearEnemyProjectiles = false
+        pendingClearBossDrones = false
 
         enemies.clear()
         projectiles.clear()
@@ -258,6 +264,7 @@ class GameEngine(
         updateEnemies(dt)
         updateBoss(dt)
         updateProjectiles(dt)
+        flushDeferredMutations()
         updatePowerUps(dt)
         checkWaveCompletion()
     }
@@ -517,6 +524,7 @@ class GameEngine(
             b.laserTimer = 2.8f
             damageBoss(b, b.x, b.y, 4)
         }
+        flushDeferredMutations()
         showBanner("EMP NOVA DISCHARGED", 1.3f)
     }
 
@@ -1119,7 +1127,7 @@ class GameEngine(
                     maxHp = 1,
                     state = EnemyState.DIVING
                 )
-                enemies += mini
+                pendingEnemiesToAdd += mini
             }
         }
 
@@ -1181,10 +1189,25 @@ class GameEngine(
             floatingTexts += FloatingText(b.x, b.y, "${b.name} DESTROYED +$pts", 1.4f, 1.4f, 0xFFFFE066L)
             runStarCores += 35 + sector * 15
             boss = null
-            enemies.removeAll { it.type == EnemyType.MINI_DRONE }
-            projectiles.removeAll { !it.fromPlayer }
+            pendingClearBossDrones = true
+            pendingClearEnemyProjectiles = true
         } else {
             emitSound(SoundEvent.ENEMY_HIT)
+        }
+    }
+
+    private fun flushDeferredMutations() {
+        if (pendingClearBossDrones) {
+            pendingClearBossDrones = false
+            enemies.removeAll { it.type == EnemyType.MINI_DRONE }
+        }
+        if (pendingEnemiesToAdd.isNotEmpty()) {
+            enemies.addAll(pendingEnemiesToAdd)
+            pendingEnemiesToAdd.clear()
+        }
+        if (pendingClearEnemyProjectiles) {
+            pendingClearEnemyProjectiles = false
+            projectiles.removeAll { !it.fromPlayer }
         }
     }
 

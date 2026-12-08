@@ -151,4 +151,63 @@ class GameEngineTest {
         repeat(20) { engine.step(0.05f, PlayerInput()) }
         assertTrue(phantom.x != initialX)
     }
+
+    @Test
+    fun `defeating boss while enemy projectiles are active does not throw ConcurrentModificationException`() {
+        val engine = GameEngine(Random(11))
+        engine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false))
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        val b = engine.boss!!
+        b.turrets.forEach { it.hp = 0 }
+        b.coreHp = 1
+
+        // Add active enemy projectiles AND player shots hitting the boss in the same tick
+        engine.projectiles += Projectile(
+            x = b.x - 40f, y = 400f, vx = 0f, vy = 320f,
+            fromPlayer = false, kind = ProjectileKind.BOSS_ORB
+        )
+        engine.projectiles += Projectile(
+            x = b.x, y = b.y, vx = 0f, vy = -10f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 2
+        )
+        engine.projectiles += Projectile(
+            x = b.x + 20f, y = 450f, vx = 0f, vy = 320f,
+            fromPlayer = false, kind = ProjectileKind.BOSS_ORB
+        )
+
+        engine.step(0.016f, PlayerInput())
+
+        assertEquals(null, engine.boss)
+        assertEquals(GamePhase.SECTOR_CLEAR, engine.phase)
+        assertTrue(engine.projectiles.none { !it.fromPlayer })
+    }
+
+    @Test
+    fun `piercing railgun killing splitter with another enemy behind it does not throw`() {
+        val engine = GameEngine(Random(12))
+        engine.startRun(GameMode.CAMPAIGN, 3, PlayerProfile(autoFireEnabled = false))
+        engine.enemies.clear()
+
+        engine.enemies += Enemy(
+            id = 950, type = EnemyType.SPLITTER, x = 500f, y = 400f,
+            homeX = 500f, homeY = 400f, hp = 1, maxHp = 1
+        )
+        engine.enemies += Enemy(
+            id = 951, type = EnemyType.SCOUT, x = 500f, y = 398f,
+            homeX = 500f, homeY = 398f, hp = 2, maxHp = 2
+        )
+        engine.projectiles += Projectile(
+            x = 500f, y = 400f, vx = 0f, vy = -10f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_RAILGUN, damage = 2, pierceRemaining = 6
+        )
+
+        engine.step(0.016f, PlayerInput())
+
+        assertTrue(engine.enemies.none { it.id == 950 || it.id == 951 })
+        assertEquals(2, engine.enemies.count { it.type == EnemyType.MINI_DRONE })
+    }
 }

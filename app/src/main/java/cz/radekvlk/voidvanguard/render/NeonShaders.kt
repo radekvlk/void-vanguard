@@ -32,24 +32,27 @@ class NeonShaders {
         progress: Float,
         colorArgb: Int
     ) {
-        if (radiusPx <= 4f) return
+        if (!cx.isFinite() || !cy.isFinite() || !radiusPx.isFinite() || radiusPx <= 4f) return
         val alpha = (1f - progress).coerceIn(0f, 1f)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shockwaveShader is RuntimeShader) {
-            val shader = shockwaveShader as RuntimeShader
-            val r = Color.red(colorArgb) / 255f
-            val g = Color.green(colorArgb) / 255f
-            val b = Color.blue(colorArgb) / 255f
-            shader.setFloatUniform("uCenter", cx, cy)
-            shader.setFloatUniform("uRadius", radiusPx)
-            shader.setFloatUniform("uWidth", (radiusPx * 0.22f).coerceIn(14f, 68f))
-            shader.setFloatUniform("uColor", r, g, b, alpha)
-            shaderPaint.shader = shader
-            canvas.drawCircle(cx, cy, radiusPx + 48f, shaderPaint)
-            return
+            val drawn = runCatching {
+                val shader = shockwaveShader as RuntimeShader
+                val r = Color.red(colorArgb) / 255f
+                val g = Color.green(colorArgb) / 255f
+                val b = Color.blue(colorArgb) / 255f
+                shader.setFloatUniform("uCenter", cx, cy)
+                shader.setFloatUniform("uRadius", radiusPx)
+                shader.setFloatUniform("uWidth", (radiusPx * 0.22f).coerceIn(14f, 68f))
+                shader.setFloatUniform("uColor", r, g, b, alpha)
+                shaderPaint.shader = shader
+                canvas.drawCircle(cx, cy, radiusPx + 48f, shaderPaint)
+                true
+            }.getOrDefault(false)
+            if (drawn) return
         }
 
-        // Crisp fallback for API 29-32
+        // Crisp fallback for API 29-32 or if shader fails
         val innerStop = ((radiusPx - 28f) / radiusPx).coerceIn(0.4f, 0.92f)
         val aInt = (alpha * 220f).toInt().coerceIn(0, 255)
         val ringColor = Color.argb(aInt, Color.red(colorArgb), Color.green(colorArgb), Color.blue(colorArgb))
