@@ -31,11 +31,13 @@ class Classic1978ModeTest {
         engine.startRun(GameMode.CLASSIC_1978, 1, PlayerProfile(autoFireEnabled = true))
         engine.drainSoundEvents()
 
-        // Step once: fires 1 laser; stepping again immediately should NOT spawn a second laser
+        // Step once: fires 1 laser + triggers muzzle flash; stepping again immediately should NOT spawn a second laser
         engine.step(0.016f, PlayerInput())
         assertEquals(1, engine.projectiles.count { it.fromPlayer })
+        assertTrue(engine.player.muzzleFlashTimer > 0f)
         repeat(4) { engine.step(0.025f, PlayerInput()) }
         assertEquals(1, engine.projectiles.count { it.fromPlayer })
+        assertEquals(0f, engine.player.muzzleFlashTimer, 0.001f)
 
         // Verify discrete step-march emits BEAT_PULSE and moves formation only on beat ticks
         val startX = engine.enemies.first().x

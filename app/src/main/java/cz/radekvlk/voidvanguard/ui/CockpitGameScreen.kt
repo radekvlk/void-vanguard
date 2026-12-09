@@ -413,21 +413,22 @@ private fun FloatingArcadeTopHud(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left: SCORE + combo / special weapon
+            // Left: Clean stacked SCORE + tabular digits
             Column(horizontalAlignment = Alignment.Start) {
+                Text(
+                    text = if (isClassic) "SCORE" else "SCORE",
+                    color = Color(0xFF94A8B8),
+                    fontSize = if (isWide) 11.sp else 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.2.sp
+                )
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (isClassic) "SCORE<1>" else "SCORE",
-                        color = primaryAccent,
-                        fontSize = if (isWide) 14.sp else 11.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
-                    )
                     Text(
                         text = hud.score.toString().padStart(5, '0'),
                         color = Color.White,
-                        fontSize = if (isWide) 20.sp else 15.sp,
-                        fontWeight = FontWeight.Black,
+                        fontSize = if (isWide) 24.sp else 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         fontFamily = FontFamily.Monospace
                     )
                     if (!isClassic && hud.combo > 1) {
@@ -452,38 +453,48 @@ private fun FloatingArcadeTopHud(
                 }
             }
 
-            // Center: HI-SCORE + Level/Wave indicator
+            // Center: HI-SCORE + Frosted Glass Wave Capsule Pill
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (isClassic) "HI-SCORE" else "HI",
-                        color = if (isClassic) Color(0xFFF5FFF8) else Color(0xFFFFB000),
-                        fontSize = if (isWide) 14.sp else 11.sp,
-                        fontWeight = FontWeight.Black,
+                        text = "HI-SCORE",
+                        color = Color(0xFF94A8B8),
+                        fontSize = if (isWide) 12.sp else 10.sp,
+                        fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
                         text = hud.bestScore.toString().padStart(5, '0'),
-                        color = if (isClassic) Color(0xFF33FF55) else Color(0xFFFFE066),
-                        fontSize = if (isWide) 18.sp else 14.sp,
+                        color = Color.White,
+                        fontSize = if (isWide) 17.sp else 13.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
                 }
-                Text(
-                    text = when {
-                        isClassic -> "WAVE ${hud.totalWave} • 1UP 1500"
-                        hud.bossActive -> "LEVEL ${hud.sector} • BOSS"
-                        else -> "LVL ${hud.sector} • W${hud.waveInSector}/${hud.wavesPerLevel}"
-                    },
-                    color = if (isClassic) Color(0xFF9AC8A6) else Color(0xFF8AA8C7),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
+                Spacer(modifier = Modifier.height(3.dp))
+                val wavePillText = when {
+                    isClassic -> "CLASSIC 1978 • WAVE ${hud.totalWave.toString().padStart(2, '0')}"
+                    hud.bossActive -> "LEVEL ${hud.sector} • BOSS"
+                    else -> "LVL ${hud.sector} • WAVE ${hud.waveInSector}/${hud.wavesPerLevel}"
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x660B151D))
+                        .border(1.dp, Color(0x448AA8C7), RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = wavePillText,
+                        color = Color(0xFFB4C8D8),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
             }
 
-            // Right: Mini-ship / Classic cannon life icons + Pause button
+            // Right: Stepped miniature cannon life icons + Frosted Pause chip
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -504,7 +515,7 @@ private fun FloatingArcadeTopHud(
                                     cx = step * (i + 0.5f),
                                     cy = size.height * 0.52f,
                                     scale = s,
-                                    color = 0xFF33FF55.toInt()
+                                    color = 0xFF38FF9C.toInt()
                                 )
                             } else {
                                 sprites.drawMiniShipIcon(
@@ -747,9 +758,9 @@ private fun SlidePillIndicator(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Color.Black.copy(alpha = if (active) 0.42f else 0.25f), shape)
+            .background(Color(0x550C1720).copy(alpha = if (active) 0.65f else 0.42f), shape)
             .border(
-                BorderStroke(1.3.dp, accentColor.copy(alpha = if (active) 0.85f else 0.42f)),
+                BorderStroke(1.2.dp, accentColor.copy(alpha = if (active) 0.82f else 0.34f)),
                 shape
             ),
         contentAlignment = Alignment.Center
@@ -912,10 +923,10 @@ private fun CircularFireButton(
         modifier = modifier
             .clip(CircleShape)
             .background(
-                if (held) accentColor.copy(alpha = 0.36f) else Color.Black.copy(alpha = 0.32f),
+                if (held) accentColor.copy(alpha = 0.34f) else Color(0x550C1720),
                 CircleShape
             )
-            .border(BorderStroke(1.8.dp, accentColor), CircleShape)
+            .border(BorderStroke(1.5.dp, if (held) accentColor else Color(0x668AA8C7)), CircleShape)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1030,19 +1041,19 @@ private fun ThumbTrackPad(
 
 @Composable
 private fun PauseChip(accentColor: Color, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = Modifier
             .clip(shape)
-            .background(accentColor.copy(alpha = 0.16f), shape)
-            .border(1.dp, accentColor.copy(alpha = 0.65f), shape)
+            .background(Color(0x66121C24), shape)
+            .border(1.dp, accentColor.copy(alpha = 0.45f), shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         Text(
             text = "||",
-            color = Color.White,
-            fontSize = 11.sp,
+            color = Color(0xFFD6E4F0),
+            fontSize = 12.sp,
             fontWeight = FontWeight.Black,
             fontFamily = FontFamily.Monospace
         )

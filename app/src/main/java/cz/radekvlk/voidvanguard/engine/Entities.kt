@@ -30,6 +30,7 @@ data class PlayerShip(
     var invulnTimer: Float = 0f,
     var empCharge: Float = 0.25f,
     var lastMoveSign: Float = 1f,
+    var muzzleFlashTimer: Float = 0f,
     val afterimages: MutableList<Afterimage> = mutableListOf()
 )
 
@@ -179,6 +180,7 @@ class Bunker(
     val maxCellHp: Int = 2
 ) {
     val cells: IntArray = IntArray(cols * rows)
+    val cellScorch: FloatArray = FloatArray(cols * rows)
 
     val width: Float get() = cols * cellSize
     val height: Float get() = rows * cellSize
@@ -190,6 +192,7 @@ class Bunker(
     }
 
     fun reset(cellHp: Int = maxCellHp) {
+        cellScorch.fill(0f)
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 val topBevel = r == 0 && (c <= 1 || c >= cols - 2)
@@ -201,6 +204,17 @@ class Bunker(
     }
 
     fun cellAt(row: Int, col: Int): Int = cells[row * cols + col]
+
+    fun scorchAt(row: Int, col: Int): Float = cellScorch[row * cols + col]
+
+    fun updateScorch(dt: Float) {
+        for (i in cellScorch.indices) {
+            val s = cellScorch[i]
+            if (s > 0f) {
+                cellScorch[i] = (s - dt * 1.35f).coerceAtLeast(0f)
+            }
+        }
+    }
 
     fun hitTestAndErode(wx: Float, wy: Float, blastRadius: Float, damage: Int): Boolean {
         if (wx < left - blastRadius || wx > left + width + blastRadius) return false
@@ -230,6 +244,9 @@ class Bunker(
 
     fun erodeAt(wx: Float, wy: Float, blastRadius: Float, damage: Int) {
         val rSq = blastRadius * blastRadius
+        val rimR = blastRadius + cellSize * 1.6f
+        val rimSq = rimR * rimR
+        var damagedAny = false
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 val idx = r * cols + c
@@ -240,6 +257,22 @@ class Bunker(
                 val dy = cy - wy
                 if (dx * dx + dy * dy <= rSq) {
                     cells[idx] = (cells[idx] - damage).coerceAtLeast(0)
+                    damagedAny = true
+                }
+            }
+        }
+        if (damagedAny) {
+            for (r in 0 until rows) {
+                for (c in 0 until cols) {
+                    val idx = r * cols + c
+                    if (cells[idx] <= 0) continue
+                    val cx = left + (c + 0.5f) * cellSize
+                    val cy = top + (r + 0.5f) * cellSize
+                    val dx = cx - wx
+                    val dy = cy - wy
+                    if (dx * dx + dy * dy <= rimSq) {
+                        cellScorch[idx] = 1f
+                    }
                 }
             }
         }

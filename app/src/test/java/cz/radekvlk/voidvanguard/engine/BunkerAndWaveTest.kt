@@ -30,6 +30,31 @@ class BunkerAndWaveTest {
     }
 
     @Test
+    fun `bunker crater scorches adjacent surviving cells and decays cleanly`() {
+        val bunker = Bunker(centerX = 500f, centerY = 780f, cols = 20, rows = 13, cellSize = 5.8f, maxCellHp = 1)
+        assertTrue(bunker.hitTestAndErode(500f, 760f, blastRadius = 10f, damage = 1))
+
+        var maxScorch = 0f
+        for (r in 0 until bunker.rows) {
+            for (c in 0 until bunker.cols) {
+                if (bunker.cellAt(r, c) > 0) {
+                    maxScorch = maxOf(maxScorch, bunker.scorchAt(r, c))
+                }
+            }
+        }
+        assertTrue(maxScorch > 0.5f)
+
+        repeat(20) { bunker.updateScorch(0.1f) }
+        var remainingScorch = 0f
+        for (r in 0 until bunker.rows) {
+            for (c in 0 until bunker.cols) {
+                remainingScorch = maxOf(remainingScorch, bunker.scorchAt(r, c))
+            }
+        }
+        assertEquals(0f, remainingScorch, 0.001f)
+    }
+
+    @Test
     fun `wave director builds wide formation and unique bosses on wave 4 of each level`() {
         var seq = 1
         val wave1 = WaveDirector.buildWave(GameMode.CAMPAIGN, 1, 1, 1) { seq++ }

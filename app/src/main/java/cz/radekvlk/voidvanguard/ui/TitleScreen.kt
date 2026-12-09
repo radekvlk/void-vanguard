@@ -16,24 +16,35 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.radekvlk.voidvanguard.BuildConfig
@@ -42,14 +53,12 @@ import cz.radekvlk.voidvanguard.data.LeaderboardLogic
 import cz.radekvlk.voidvanguard.engine.WaveDirector
 import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.FoldLayoutInfo
-import cz.radekvlk.voidvanguard.model.FoldPosture
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.PlayerProfile
 import cz.radekvlk.voidvanguard.render.VectorSprites
-import cz.radekvlk.voidvanguard.ui.theme.NeonActionButton
-import cz.radekvlk.voidvanguard.ui.theme.NeonPanel
 import cz.radekvlk.voidvanguard.ui.theme.VoidColors
 import cz.radekvlk.voidvanguard.ui.theme.toVoidColors
+import kotlinx.coroutines.delay
 
 @Composable
 fun TitleScreen(
@@ -64,101 +73,111 @@ fun TitleScreen(
     onCheckUpdates: () -> Unit
 ) {
     val colors = profile.selectedTheme.toVoidColors()
+    var selectedMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
+    var leaderboardTabMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
     var selectedSector by remember(profile.highestUnlockedSector) {
         mutableIntStateOf(profile.highestUnlockedSector.coerceIn(1, 5))
+    }
+    var animTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(650L)
+            animTick = (animTick + 1) % 24
+        }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
-            .safeDrawingPadding()
-            .padding(if (foldInfo.isWideScreen) 18.dp else 14.dp)
+            .background(Color.Black)
     ) {
-        if (foldInfo.isWideScreen) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                // Left column: 1978 Brand + Score Advance Table + Best Scores
-                NeonPanel(
-                    borderColor = colors.primary,
-                    panelColor = colors.panel,
-                    modifier = Modifier
-                        .weight(0.46f)
-                        .fillMaxHeight()
-                ) {
-                    TitleShowcaseColumn(
-                        profile = profile,
-                        leaderboardEntries = leaderboardEntries,
-                        colors = colors,
-                        foldPosture = foldInfo.posture,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(20.dp)
-                    )
-                }
+        AmbientSpaceBackdrop(
+            accentColor = colors.primary,
+            animTick = animTick,
+            modifier = Modifier.fillMaxSize()
+        )
 
-                // Right column: Mission launcher
-                NeonPanel(
-                    borderColor = colors.secondary,
-                    panelColor = colors.panel,
-                    modifier = Modifier
-                        .weight(0.54f)
-                        .fillMaxHeight()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = if (foldInfo.isWideScreen) 24.dp else 14.dp, vertical = 14.dp)
+        ) {
+            if (foldInfo.isWideScreen) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TitleLaunchColumn(
+                    TitleLauncherColumn(
                         profile = profile,
                         colors = colors,
+                        selectedMode = selectedMode,
                         selectedSector = selectedSector,
+                        animFrame = animTick % 2,
+                        isWide = true,
+                        onSelectMode = { mode ->
+                            selectedMode = mode
+                            leaderboardTabMode = mode
+                        },
                         onSelectSector = { selectedSector = it },
-                        onStartGame = onStartGame,
                         onSelectDifficulty = onSelectDifficulty,
-                        onOpenLeaderboard = onOpenLeaderboard,
+                        onStartGame = { onStartGame(selectedMode, selectedSector) },
                         onOpenHangar = onOpenHangar,
                         onOpenSettings = onOpenSettings,
                         onCheckUpdates = onCheckUpdates,
                         modifier = Modifier
-                            .fillMaxSize()
+                            .weight(0.55f)
+                            .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
-                            .padding(20.dp)
                     )
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                NeonPanel(borderColor = colors.primary, panelColor = colors.panel) {
-                    TitleShowcaseColumn(
-                        profile = profile,
-                        leaderboardEntries = leaderboardEntries,
+
+                    TitleLeaderboardCard(
+                        entries = leaderboardEntries,
+                        activeTab = leaderboardTabMode,
                         colors = colors,
-                        foldPosture = foldInfo.posture,
+                        onSelectTab = { leaderboardTabMode = it },
+                        onOpenFullHallOfFame = onOpenLeaderboard,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
+                            .weight(0.45f)
+                            .fillMaxHeight(0.92f)
                     )
                 }
-                NeonPanel(borderColor = colors.secondary, panelColor = colors.panel) {
-                    TitleLaunchColumn(
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    TitleLauncherColumn(
                         profile = profile,
                         colors = colors,
+                        selectedMode = selectedMode,
                         selectedSector = selectedSector,
+                        animFrame = animTick % 2,
+                        isWide = false,
+                        onSelectMode = { mode ->
+                            selectedMode = mode
+                            leaderboardTabMode = mode
+                        },
                         onSelectSector = { selectedSector = it },
-                        onStartGame = onStartGame,
                         onSelectDifficulty = onSelectDifficulty,
-                        onOpenLeaderboard = onOpenLeaderboard,
+                        onStartGame = { onStartGame(selectedMode, selectedSector) },
                         onOpenHangar = onOpenHangar,
                         onOpenSettings = onOpenSettings,
                         onCheckUpdates = onCheckUpdates,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    TitleLeaderboardCard(
+                        entries = leaderboardEntries,
+                        activeTab = leaderboardTabMode,
+                        colors = colors,
+                        onSelectTab = { leaderboardTabMode = it },
+                        onOpenFullHallOfFame = onOpenLeaderboard,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -167,350 +186,661 @@ fun TitleScreen(
 }
 
 @Composable
-private fun TitleShowcaseColumn(
-    profile: PlayerProfile,
-    leaderboardEntries: List<HighScoreEntry>,
-    colors: VoidColors,
-    foldPosture: FoldPosture,
+private fun AmbientSpaceBackdrop(
+    accentColor: Color,
+    animTick: Int,
     modifier: Modifier = Modifier
 ) {
-    val classicTop = remember(leaderboardEntries) {
-        LeaderboardLogic.entriesForMode(leaderboardEntries, GameMode.CLASSIC_1978).firstOrNull()
-    }
-    val classicDisplayBest = maxOf(profile.classicBestScore, classicTop?.score ?: 0)
-    val campaignDisplayBest = maxOf(
-        profile.campaignBestScore,
-        LeaderboardLogic.entriesForMode(leaderboardEntries, GameMode.CAMPAIGN).firstOrNull()?.score ?: 0
-    )
-    val endlessDisplayBest = maxOf(
-        profile.endlessBestScore,
-        LeaderboardLogic.entriesForMode(leaderboardEntries, GameMode.ENDLESS).firstOrNull()?.score ?: 0
-    )
-
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "1978 ARCADE EDITION",
-                color = Color(0xFFFF2A3C),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 2.sp
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "SPACE INVADERS",
-                color = colors.primary,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 2.2.sp
-            )
-            Text(
-                text = "VOID VANGUARD • Z FOLD 8",
-                color = colors.textMuted,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.4.sp
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Iconic 1978 *SCORE ADVANCE TABLE*
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF020604))
-                .border(1.dp, colors.primary.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "* SCORE ADVANCE TABLE *",
-                color = Color(0xFFF5FFF8),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.2.sp
-            )
-            ScoreAdvanceRow(kind = 0, label = "= ? MYSTERY", spriteColor = 0xFFFF2A3C.toInt(), textColor = Color(0xFFFF2A3C))
-            ScoreAdvanceRow(kind = 1, label = "= 30 POINTS", spriteColor = 0xFFF5FFF8.toInt(), textColor = Color(0xFFF5FFF8))
-            ScoreAdvanceRow(kind = 2, label = "= 20 POINTS", spriteColor = 0xFFF5FFF8.toInt(), textColor = Color(0xFFF5FFF8))
-            ScoreAdvanceRow(kind = 3, label = "= 10 POINTS", spriteColor = 0xFF33FF55.toInt(), textColor = Color(0xFF33FF55))
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (classicTop != null) {
-                Text(
-                    text = "1978 RECORD: ${classicTop.pilotName} — ${classicTop.score.toString().padStart(6, '0')}",
-                    color = Color(0xFFFFE066),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-            } else {
-                Text(
-                    text = "BONUS CANNON AT 1,500 PTS",
-                    color = colors.primary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-            Text(
-                text = "POSTURE: ${foldPosture.name.replace('_', ' ')} • CORES: ${profile.starCores}",
-                color = colors.textMuted,
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                MetricPill("1978 BEST", classicDisplayBest.toString().padStart(5, '0'), colors.primary)
-                MetricPill("CAMPAIGN", campaignDisplayBest.toString().padStart(5, '0'), Color(0xFF00F0FF))
-                MetricPill("ENDLESS", endlessDisplayBest.toString().padStart(5, '0'), Color(0xFFFF3DF0))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScoreAdvanceRow(
-    kind: Int,
-    label: String,
-    spriteColor: Int,
-    textColor: Color
-) {
     val sprites = remember { VectorSprites() }
-    Row(
-        modifier = Modifier.fillMaxWidth(0.86f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Canvas(
-            modifier = Modifier
-                .width(44.dp)
-                .height(22.dp)
-        ) {
-            val cellPx = (minOf(size.width / 16f, size.height / 8f) * 0.92f).coerceAtLeast(1.8f)
-            sprites.drawClassicScoreTableSprite(
-                canvas = drawContext.canvas.nativeCanvas,
-                kind = kind,
-                cx = size.width * 0.5f,
-                cy = size.height * 0.5f,
-                cellPx = cellPx,
-                color = spriteColor
+    val stars = remember {
+        List(78) { idx ->
+            Triple(
+                ((idx * 173 + 29) % 1000) / 1000f,
+                ((idx * 389 + 71) % 1000) / 1000f,
+                (idx % 3) + 1
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.width(118.dp)
+    }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Crisp distant micro-stars
+        for ((xn, yn, layer) in stars) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.14f + layer * 0.12f),
+                radius = 0.8f + layer * 0.55f,
+                center = Offset(xn * w, yn * h * 0.88f)
+            )
+        }
+
+        // Faint ambient marching Space Invaders silhouettes in deep background
+        val cellPx = (minOf(w, h) * 0.0042f).coerceIn(2.2f, 4.4f)
+        val stepOffset = ((animTick % 8) - 4) * cellPx * 1.8f
+        val frame = animTick % 2
+        val baseX = w * 0.60f + stepOffset
+        val baseY = h * 0.14f
+        for (r in 0..2) {
+            for (c in 0..7) {
+                sprites.drawAmbientSilhouette(
+                    canvas = drawContext.canvas.nativeCanvas,
+                    kind = r,
+                    cx = baseX + c * cellPx * 15f,
+                    cy = baseY + r * cellPx * 11f,
+                    cellPx = cellPx,
+                    color = android.graphics.Color.argb(28, 120, 175, 165),
+                    frame = frame
+                )
+            }
+        }
+
+        // Subtle curved emerald-teal planetary horizon glow at bottom
+        val r = maxOf(w * 1.1f, h * 0.9f)
+        val cx = w * 0.5f
+        val cy = h + r * 0.74f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0xFF0A2422),
+                    0.76f to Color(0xFF0E3832),
+                    0.92f to accentColor.copy(alpha = 0.24f),
+                    1.0f to Color.Transparent
+                ),
+                center = Offset(cx, cy),
+                radius = r
+            ),
+            radius = r,
+            center = Offset(cx, cy)
+        )
+        drawCircle(
+            color = accentColor.copy(alpha = 0.22f),
+            radius = r * 0.93f,
+            center = Offset(cx, cy),
+            style = Stroke(width = 1.6f)
         )
     }
 }
 
 @Composable
-private fun TitleLaunchColumn(
+private fun TitleLauncherColumn(
     profile: PlayerProfile,
     colors: VoidColors,
+    selectedMode: GameMode,
     selectedSector: Int,
+    animFrame: Int,
+    isWide: Boolean,
+    onSelectMode: (GameMode) -> Unit,
     onSelectSector: (Int) -> Unit,
-    onStartGame: (GameMode, Int) -> Unit,
     onSelectDifficulty: (DifficultyLevel) -> Unit,
-    onOpenLeaderboard: () -> Unit,
+    onStartGame: () -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
     onCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val sectorDef = WaveDirector.sectorFor(selectedSector)
-    Column(modifier = modifier, verticalArrangement = Arrangement.SpaceBetween) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            NeonActionButton(
-                label = "PLAY CLASSIC 1978",
-                accentColor = colors.primary,
-                onClick = { onStartGame(GameMode.CLASSIC_1978, 1) },
-                modifier = Modifier.fillMaxWidth(),
-                fontSize = 16.sp,
-                verticalPadding = 15.dp
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        // Luminous Title + Pill Badge
+        Text(
+            text = "SPACE\nINVADERS",
+            color = Color(0xFFEAF7F1),
+            fontSize = if (isWide) 38.sp else 32.sp,
+            lineHeight = if (isWide) 38.sp else 32.sp,
+            fontWeight = FontWeight.Black,
+            fontFamily = FontFamily.Monospace,
+            textAlign = TextAlign.Center,
+            letterSpacing = 2.4.sp,
+            style = TextStyle(
+                shadow = Shadow(
+                    color = colors.primary.copy(alpha = 0.52f),
+                    offset = Offset(0f, 0f),
+                    blurRadius = 18f
+                )
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                NeonActionButton(
-                    label = "HIGH SCORES",
-                    accentColor = Color(0xFFFFE066),
-                    onClick = onOpenLeaderboard,
-                    modifier = Modifier.weight(1f),
-                    fontSize = 13.sp,
-                    verticalPadding = 11.dp
-                )
-                NeonActionButton(
-                    label = "HANGAR & TECH",
-                    accentColor = colors.shield,
-                    onClick = onOpenHangar,
-                    modifier = Modifier.weight(1f),
-                    fontSize = 13.sp,
-                    verticalPadding = 11.dp
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        DifficultySelectorRow(
-            selected = profile.difficulty,
-            colors = colors,
-            onSelect = onSelectDifficulty
         )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Column {
+        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x660B1E1A))
+                .border(1.dp, colors.primary.copy(alpha = 0.50f), RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+        ) {
             Text(
-                text = "MODERN CAMPAIGN & ENDLESS",
+                text = "1978 REMASTERED",
                 color = colors.primary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.2.sp
+                letterSpacing = 1.6.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Compact Horizontal Glass * SCORE ADVANCE TABLE *
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0x880B161E))
+                .border(1.dp, Color(0x447AA0B8), RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "* SCORE ADVANCE TABLE *",
+                color = Color(0xFFB7CCD9),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.4.sp
             )
             Spacer(modifier = Modifier.height(8.dp))
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ScoreAdvanceTile(kind = 0, label = "? MYSTERY", spriteColor = 0xFFFF2A45.toInt(), textColor = Color(0xFFB7CCD9), frame = animFrame)
+                ScoreAdvanceTile(kind = 1, label = "30", spriteColor = 0xFF66F7FF.toInt(), textColor = Color.White, frame = animFrame)
+                ScoreAdvanceTile(kind = 2, label = "20", spriteColor = 0xFFF2F8FF.toInt(), textColor = Color.White, frame = animFrame)
+                ScoreAdvanceTile(kind = 3, label = "10", spriteColor = 0xFF38FF9C.toInt(), textColor = Color.White, frame = animFrame)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Segmented Mode Selector: 1978 CLASSIC | CAMPAIGN | ENDLESS
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x880A141C))
+                .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            for (mode in GameMode.entries) {
+                val active = mode == selectedMode
+                val label = when (mode) {
+                    GameMode.CLASSIC_1978 -> "1978 CLASSIC"
+                    GameMode.CAMPAIGN -> "CAMPAIGN"
+                    GameMode.ENDLESS -> "ENDLESS"
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (active) colors.primary.copy(alpha = 0.20f) else Color.Transparent)
+                        .then(
+                            if (active) Modifier.border(1.2.dp, colors.primary, RoundedCornerShape(50))
+                            else Modifier
+                        )
+                        .clickable { onSelectMode(mode) }
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (active) Color.White else Color(0xFF93AAB8),
+                        fontSize = if (isWide) 11.sp else 10.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (selectedMode == GameMode.CAMPAIGN) {
+            Spacer(modifier = Modifier.height(8.dp))
+            val sectorDef = WaveDirector.sectorFor(selectedSector)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 for (sec in 1..5) {
                     val unlocked = sec <= profile.highestUnlockedSector
                     val selected = sec == selectedSector
-                    val shape = RoundedCornerShape(10.dp)
-                    val border = when {
-                        selected -> Color(0xFF00F0FF)
-                        unlocked -> Color(0xFF00F0FF).copy(alpha = 0.35f)
-                        else -> Color(0xFF2B3744)
-                    }
+                    val shape = RoundedCornerShape(50)
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp)
                             .clip(shape)
                             .background(
-                                if (selected) Color(0xFF00F0FF).copy(alpha = 0.20f)
-                                else Color(0xFF0A1018),
+                                when {
+                                    selected -> colors.secondary.copy(alpha = 0.22f)
+                                    unlocked -> Color(0x660B151D)
+                                    else -> Color(0x44080D12)
+                                }
+                            )
+                            .border(
+                                BorderStroke(
+                                    1.dp,
+                                    when {
+                                        selected -> colors.secondary
+                                        unlocked -> colors.secondary.copy(alpha = 0.32f)
+                                        else -> Color(0xFF283440)
+                                    }
+                                ),
                                 shape
                             )
-                            .border(BorderStroke(1.4.dp, border), shape)
-                            .clickable(enabled = unlocked) { onSelectSector(sec) },
+                            .clickable(enabled = unlocked) { onSelectSector(sec) }
+                            .padding(vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (unlocked) "L$sec" else "LOCK",
                             color = when {
                                 selected -> Color.White
-                                unlocked -> Color(0xFF00F0FF)
+                                unlocked -> colors.secondary
                                 else -> Color(0xFF536375)
                             },
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "L${sectorDef.number}: ${sectorDef.name} • Boss: ${sectorDef.bossName}",
-                color = colors.textMuted,
-                fontSize = 11.sp
+                color = Color(0xFF8AA2B2),
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
             )
-            Spacer(modifier = Modifier.height(10.dp))
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                NeonActionButton(
-                    label = "CAMPAIGN L$selectedSector",
-                    accentColor = Color(0xFF00F0FF),
-                    onClick = { onStartGame(GameMode.CAMPAIGN, selectedSector) },
-                    modifier = Modifier.weight(1f),
-                    fontSize = 13.sp,
-                    verticalPadding = 12.dp
-                )
-                NeonActionButton(
-                    label = "ENDLESS",
-                    accentColor = Color(0xFFFF3DF0),
-                    onClick = { onStartGame(GameMode.ENDLESS, 1) },
-                    modifier = Modifier.weight(1f),
-                    fontSize = 13.sp,
-                    verticalPadding = 12.dp
-                )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Compact Difficulty Pills
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x660A131B))
+                .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            for (level in DifficultyLevel.entries) {
+                val active = level == profile.difficulty
+                val accent = when (level) {
+                    DifficultyLevel.EASY -> colors.primary
+                    DifficultyLevel.NORMAL -> colors.secondary
+                    DifficultyLevel.HARD -> colors.danger
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (active) accent.copy(alpha = 0.22f) else Color.Transparent)
+                        .then(
+                            if (active) Modifier.border(1.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(50))
+                            else Modifier
+                        )
+                        .clickable { onSelectDifficulty(level) }
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = level.displayName,
+                        color = if (active) Color.White else Color(0xFF8AA2B2),
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                NeonActionButton(
-                    label = "SETTINGS",
-                    accentColor = Color(0xFF8AA8C7),
-                    onClick = onOpenSettings,
-                    modifier = Modifier.weight(1f),
-                    fontSize = 12.sp,
-                    verticalPadding = 10.dp
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Dominant Glowing Emerald-Mint Pill CTA Button
+        val ctaLabel = when (selectedMode) {
+            GameMode.CLASSIC_1978 -> "▶  PLAY CLASSIC 1978"
+            GameMode.CAMPAIGN -> "▶  PLAY CAMPAIGN L$selectedSector"
+            GameMode.ENDLESS -> "▶  PLAY ENDLESS ARCADE"
+        }
+        val ctaAccent = when (selectedMode) {
+            GameMode.CLASSIC_1978 -> colors.primary
+            GameMode.CAMPAIGN -> colors.secondary
+            GameMode.ENDLESS -> Color(0xFFFF3DF0)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            ctaAccent.copy(alpha = 0.48f),
+                            ctaAccent.copy(alpha = 0.88f),
+                            ctaAccent.copy(alpha = 0.48f)
+                        )
+                    )
                 )
-                NeonActionButton(
-                    label = "UPDATE v${BuildConfig.VERSION_NAME}",
-                    accentColor = Color(0xFFFFE066),
-                    onClick = onCheckUpdates,
-                    modifier = Modifier.weight(1f),
-                    fontSize = 12.sp,
-                    verticalPadding = 10.dp
-                )
-            }
+                .border(1.5.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(50))
+                .clickable(onClick = onStartGame)
+                .padding(vertical = 15.dp, horizontal = 18.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = ctaLabel,
+                color = Color(0xFF02110B),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.2.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Minimalist Bottom Utility Pills: HANGAR, SETTINGS, v1.4.0
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            UtilityGlassPill("HANGAR", onClick = onOpenHangar)
+            UtilityGlassPill("SETTINGS", onClick = onOpenSettings)
+            UtilityGlassPill("v${BuildConfig.VERSION_NAME}", accent = Color(0xFFFFE066), onClick = onCheckUpdates)
         }
     }
 }
 
 @Composable
-private fun MetricPill(label: String, value: String, color: Color) {
+private fun ScoreAdvanceTile(
+    kind: Int,
+    label: String,
+    spriteColor: Int,
+    textColor: Color,
+    frame: Int
+) {
+    val sprites = remember { VectorSprites() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(
+            modifier = Modifier
+                .width(42.dp)
+                .height(24.dp)
+        ) {
+            val cellPx = (minOf(size.width / 16f, size.height / 8f) * 0.94f).coerceAtLeast(1.8f)
+            sprites.drawClassicScoreTableSprite(
+                canvas = drawContext.canvas.nativeCanvas,
+                kind = kind,
+                cx = size.width * 0.5f,
+                cy = size.height * 0.5f,
+                cellPx = cellPx,
+                color = spriteColor,
+                frame = frame
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
-            color = Color(0xFF7D93AC),
-            fontSize = 10.sp,
-            fontFamily = FontFamily.Monospace
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            color = color,
-            fontSize = 15.sp,
+            color = textColor,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace
         )
+    }
+}
+
+@Composable
+private fun UtilityGlassPill(
+    label: String,
+    accent: Color = Color(0xFFD6E4F0),
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x660B151D))
+            .border(1.dp, Color(0x447AA0B8), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.8.sp
+        )
+    }
+}
+
+@Composable
+private fun TitleLeaderboardCard(
+    entries: List<HighScoreEntry>,
+    activeTab: GameMode,
+    colors: VoidColors,
+    onSelectTab: (GameMode) -> Unit,
+    onOpenFullHallOfFame: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tabEntries = remember(entries, activeTab) {
+        LeaderboardLogic.entriesForMode(entries, activeTab).take(6)
+    }
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0x8E0A141C))
+            .border(1.dp, Color(0x447AA0B8), RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column {
+            // Card Header: Trophy/Star + HIGH SCORES + Compact Mode Tabs
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "★",
+                        color = Color(0xFFFFD65A),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = "HIGH SCORES",
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x66070D12))
+                        .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    for (mode in GameMode.entries) {
+                        val active = mode == activeTab
+                        val shortLabel = when (mode) {
+                            GameMode.CLASSIC_1978 -> "1978"
+                            GameMode.CAMPAIGN -> "CMP"
+                            GameMode.ENDLESS -> "END"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) Color(0x33FFD65A) else Color.Transparent)
+                                .then(
+                                    if (active) Modifier.border(1.dp, Color(0xFFFFD65A), RoundedCornerShape(50))
+                                    else Modifier
+                                )
+                                .clickable { onSelectTab(mode) }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = shortLabel,
+                                color = if (active) Color(0xFFFFE588) else Color(0xFF8AA2B2),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (tabEntries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 36.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "NO RECORDS YET",
+                            color = Color(0xFFFFD65A),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "PLAY ${activeTab.title} TO CLAIM #1",
+                            color = Color(0xFF8AA2B2),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tabEntries.forEachIndexed { index, entry ->
+                        val rank = index + 1
+                        val rankColor = when (rank) {
+                            1 -> Color(0xFFFFD65A)
+                            2 -> Color(0xFFD8EEFF)
+                            3 -> Color(0xFFFFAB5E)
+                            else -> colors.primary
+                        }
+                        val rowBg = when (rank) {
+                            1 -> Color(0x24FFD65A)
+                            2 -> Color(0x16D8EEFF)
+                            3 -> Color(0x16FFAB5E)
+                            else -> Color(0x142A4842)
+                        }
+                        val borderColor = when (rank) {
+                            1 -> Color(0x99FFD65A)
+                            2 -> Color(0x44D8EEFF)
+                            3 -> Color(0x44FFAB5E)
+                            else -> Color(0x2838FF9C)
+                        }
+                        val waveTag = when {
+                            entry.victory -> "CLR"
+                            entry.mode == GameMode.CAMPAIGN -> "L${entry.sectorReached}W${entry.waveReached}"
+                            else -> "W${entry.waveReached}"
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(rowBg)
+                                .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (rank == 1) "#1 ★" else "#$rank",
+                                color = rankColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.width(44.dp)
+                            )
+                            Text(
+                                text = entry.pilotName,
+                                color = if (rank <= 3) rankColor else Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = formatDimLeadingZeroScore(entry.score, brightColor = if (rank == 1) Color(0xFFFFE588) else Color.White),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(end = 12.dp)
+                            )
+                            Text(
+                                text = waveTag,
+                                color = if (rank == 1) Color(0xFFFFD65A) else Color(0xFF93AAB8),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x66101D26))
+                .border(1.dp, Color(0x447AA0B8), RoundedCornerShape(50))
+                .clickable(onClick = onOpenFullHallOfFame)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "FULL HALL OF FAME →",
+                color = Color(0xFFD6E4F0),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.8.sp
+            )
+        }
+    }
+}
+
+internal fun formatDimLeadingZeroScore(score: Int, brightColor: Color): androidx.compose.ui.text.AnnotatedString {
+    val padded = score.coerceAtLeast(0).toString().padStart(6, '0')
+    val firstNonZero = padded.indexOfFirst { it != '0' }
+    val splitIndex = if (firstNonZero == -1) padded.length - 1 else firstNonZero
+    val leadingZeros = padded.substring(0, splitIndex)
+    val significant = padded.substring(splitIndex)
+    return buildAnnotatedString {
+        if (leadingZeros.isNotEmpty()) {
+            withStyle(SpanStyle(color = brightColor.copy(alpha = 0.34f))) {
+                append(leadingZeros)
+            }
+        }
+        withStyle(SpanStyle(color = brightColor)) {
+            append(significant)
+        }
     }
 }

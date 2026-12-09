@@ -81,16 +81,16 @@ enum class VisualTheme(
     val bossNeonArgb: Long
 ) {
     CLASSIC_1978(
-        displayName = "1978 Arcade CRT",
+        displayName = "1978 Remastered",
         shortName = "1978",
         backgroundArgb = 0xFF000000L,
-        panelArgb = 0xFF040A06L,
-        primaryNeonArgb = 0xFF33FF55L,
-        secondaryNeonArgb = 0xFFF5FFF8L,
-        dangerNeonArgb = 0xFFFF2A3CL,
-        shieldNeonArgb = 0xFF33FF55L,
-        gridColorArgb = 0xFF0B2E14L,
-        bossNeonArgb = 0xFFFF2A3CL
+        panelArgb = 0xFF071118L,
+        primaryNeonArgb = 0xFF38FF9CL,
+        secondaryNeonArgb = 0xFF66F7FFL,
+        dangerNeonArgb = 0xFFFF3855L,
+        shieldNeonArgb = 0xFF38FF9CL,
+        gridColorArgb = 0xFF0D2E28L,
+        bossNeonArgb = 0xFFFF4D6DL
     ),
     CYBER_CYAN(
         displayName = "Cyber Cyan",

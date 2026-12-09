@@ -300,12 +300,12 @@ fun GamePhaseOverlay(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "#${idx + 1}",
+                                    text = if (idx == 0) "#1 ★" else "#${idx + 1}",
                                     color = rowColor,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.width(28.dp)
+                                    modifier = Modifier.width(36.dp)
                                 )
                                 Text(
                                     text = entry.pilotName,
@@ -316,8 +316,7 @@ fun GamePhaseOverlay(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = entry.score.toString().padStart(6, '0'),
-                                    color = rowColor,
+                                    text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace

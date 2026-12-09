@@ -188,25 +188,34 @@ class VectorSprites {
         }
 
         if (classicStyle) {
-            val bandColor = when {
+            val voxelColor = when {
                 enemy.hitFlashTimer > 0f -> Color.WHITE
-                worldY >= WorldCoords.BUNKER_Y - 68f -> 0xFF33FF55.toInt()
-                else -> 0xFFF5FFF8.toInt()
+                enemy.stunnedTimer > 0f -> 0xFF64B5F6.toInt()
+                enemy.type == EnemyType.CLASSIC_SQUID || enemy.type == EnemyType.AEGIS -> 0xFF66F7FF.toInt()
+                enemy.type == EnemyType.CLASSIC_CRAB || enemy.type == EnemyType.STRIKER -> 0xFFF2F8FF.toInt()
+                enemy.type == EnemyType.CLASSIC_OCTOPUS || enemy.type == EnemyType.SCOUT -> 0xFF38FF9C.toInt()
+                enemy.type == EnemyType.SPLITTER -> theme.dangerNeonArgb.toInt()
+                enemy.type == EnemyType.WEAVER -> theme.secondaryNeonArgb.toInt()
+                else -> 0xFF38FF9C.toInt()
             }
-            val cell = (enemy.type.radius * 0.21f) * scale
-            drawClassicPixelMatrix(
+            val cell = (enemy.type.radius * 0.215f) * scale
+            drawMicroVoxelMatrix(
                 canvas = canvas,
                 matrix = matrix,
                 cx = cx,
                 cy = cy,
                 cellPx = cell,
-                color = bandColor,
-                glowAlpha = 46
+                color = voxelColor,
+                glowAlpha = 52,
+                eyeFlash = enemy.fireTelegraphTimer > 0f
             )
             if (enemy.frontShieldHp > 0) {
-                val shieldColor = 0xFF33FF55.toInt()
+                val shieldColor = 0xFF38FF9C.toInt()
                 val r = enemy.type.radius * scale
                 rect.set(cx - r * 1.18f, cy - r * 0.2f, cx + r * 1.18f, cy + r * 1.25f)
+                glowPaint.color = withAlpha(shieldColor, 100)
+                glowPaint.strokeWidth = 5f * scale
+                canvas.drawArc(rect, 20f, 140f, false, glowPaint)
                 strokePaint.color = shieldColor
                 strokePaint.strokeWidth = 2.4f * scale
                 canvas.drawArc(rect, 20f, 140f, false, strokePaint)
@@ -267,18 +276,74 @@ class VectorSprites {
         cy: Float,
         scale: Float,
         color: Int,
-        alpha: Int = 255
+        alpha: Int = 255,
+        muzzleFlash: Float = 0f
     ) {
-        val cell = 3.8f * scale
-        drawClassicPixelMatrix(
-            canvas = canvas,
-            matrix = CLASSIC_CANNON,
-            cx = cx,
-            cy = cy,
-            cellPx = cell,
-            color = withAlpha(color, alpha),
-            glowAlpha = (alpha * 0.22f).toInt()
+        val hullColor = withAlpha(color, alpha)
+        val whiteCore = withAlpha(Color.WHITE, (alpha * 0.92f).toInt())
+        val baseW = 24f * scale
+        val topY = cy - 19f * scale
+        val botY = cy + 16f * scale
+
+        // Subtle reflection pool underneath cannon
+        fillPaint.color = withAlpha(color, (alpha * 0.22f).toInt())
+        canvas.drawOval(cx - baseW * 1.25f, botY - 2f * scale, cx + baseW * 1.25f, botY + 9f * scale, fillPaint)
+
+        // Stepped armored 1978 silhouette (outer hull)
+        path.reset()
+        path.moveTo(cx, topY)
+        path.lineTo(cx + 3.8f * scale, cy - 8f * scale)
+        path.lineTo(cx + 12f * scale, cy - 6f * scale)
+        path.lineTo(cx + 15f * scale, cy + 2f * scale)
+        path.lineTo(cx + baseW, cy + 4f * scale)
+        path.lineTo(cx + baseW, botY)
+        path.lineTo(cx - baseW, botY)
+        path.lineTo(cx - baseW, cy + 4f * scale)
+        path.lineTo(cx - 15f * scale, cy + 2f * scale)
+        path.lineTo(cx - 12f * scale, cy - 6f * scale)
+        path.lineTo(cx - 3.8f * scale, cy - 8f * scale)
+        path.close()
+
+        fillPaint.color = withAlpha(color, (alpha * 0.28f).toInt())
+        canvas.drawPath(path, fillPaint)
+        glowPaint.color = withAlpha(color, (alpha * 0.45f).toInt())
+        glowPaint.strokeWidth = 8.5f * scale
+        canvas.drawPath(path, glowPaint)
+        strokePaint.color = withAlpha(blendTowardWhite(hullColor, 0.35f), alpha)
+        strokePaint.strokeWidth = 2.4f * scale
+        canvas.drawPath(path, strokePaint)
+
+        // Illuminated inner armor core & canopy
+        path.reset()
+        path.moveTo(cx, cy - 11f * scale)
+        path.lineTo(cx + 8.5f * scale, cy + 2f * scale)
+        path.lineTo(cx + 14f * scale, cy + 12f * scale)
+        path.lineTo(cx - 14f * scale, cy + 12f * scale)
+        path.lineTo(cx - 8.5f * scale, cy + 2f * scale)
+        path.close()
+        fillPaint.color = withAlpha(color, (alpha * 0.58f).toInt())
+        canvas.drawPath(path, fillPaint)
+
+        fillPaint.color = whiteCore
+        canvas.drawRoundRect(
+            cx - 2.2f * scale,
+            cy - 4f * scale,
+            cx + 2.2f * scale,
+            cy + 9f * scale,
+            1.5f * scale,
+            1.5f * scale,
+            fillPaint
         )
+
+        // Muzzle flash burst at tip when firing
+        if (muzzleFlash > 0f) {
+            val intensity = (muzzleFlash / 0.095f).coerceIn(0f, 1f)
+            val flashR = (9f + 7f * intensity) * scale
+            fillPaint.color = withAlpha(color, (150 * intensity).toInt())
+            canvas.drawCircle(cx, topY - 2f * scale, flashR, fillPaint)
+            fillPaint.color = withAlpha(Color.WHITE, (240 * intensity).toInt())
+            canvas.drawCircle(cx, topY - 2f * scale, flashR * 0.48f, fillPaint)
+        }
     }
 
     fun drawClassicMiniCannonIcon(
@@ -288,15 +353,14 @@ class VectorSprites {
         scale: Float,
         color: Int
     ) {
-        val cell = 1.65f * scale
-        drawClassicPixelMatrix(
+        drawClassicCannon(
             canvas = canvas,
-            matrix = CLASSIC_CANNON,
             cx = cx,
-            cy = cy,
-            cellPx = cell,
+            cy = cy + 1.5f * scale,
+            scale = 0.40f * scale,
             color = color,
-            glowAlpha = 36
+            alpha = 240,
+            muzzleFlash = 0f
         )
     }
 
@@ -305,18 +369,57 @@ class VectorSprites {
         ufo: Ufo,
         cx: Float,
         cy: Float,
-        scale: Float
+        scale: Float,
+        time: Float = 0f
     ) {
-        val color = if (ufo.hitFlash > 0f) Color.WHITE else 0xFFFF2A3C.toInt()
-        drawClassicPixelMatrix(
-            canvas = canvas,
-            matrix = CLASSIC_UFO,
-            cx = cx,
-            cy = cy,
-            cellPx = 3.9f * scale,
-            color = color,
-            glowAlpha = 58
-        )
+        val hit = ufo.hitFlash > 0f
+        val crimson = if (hit) Color.WHITE else 0xFFFF2A45.toInt()
+        val gold = if (hit) Color.WHITE else 0xFFFFD65A.toInt()
+        val rx = 32f * scale
+        val ry = 10.5f * scale
+
+        // Smooth directional light trail behind saucer
+        val trailDir = if (ufo.vx >= 0f) -1f else 1f
+        for (i in 1..4) {
+            strokePaint.color = withAlpha(crimson, (76 - i * 16).coerceAtLeast(10))
+            strokePaint.strokeWidth = (4.5f - i * 0.8f) * scale
+            val offsetY = (i - 2.5f) * 2.2f * scale
+            canvas.drawLine(
+                cx + trailDir * rx * 0.4f,
+                cy + offsetY,
+                cx + trailDir * (rx + (20f + i * 14f) * scale),
+                cy + offsetY,
+                strokePaint
+            )
+        }
+
+        // Saucer outer hull glow + body
+        rect.set(cx - rx, cy - ry, cx + rx, cy + ry)
+        glowPaint.color = withAlpha(crimson, 125)
+        glowPaint.strokeWidth = 9f * scale
+        canvas.drawOval(rect, glowPaint)
+
+        fillPaint.color = withAlpha(crimson, 215)
+        canvas.drawOval(rect, fillPaint)
+
+        strokePaint.color = gold
+        strokePaint.strokeWidth = 2.0f * scale
+        canvas.drawOval(rect, strokePaint)
+
+        // Luminous glass upper dome
+        rect.set(cx - rx * 0.48f, cy - ry * 1.95f, cx + rx * 0.48f, cy + ry * 0.1f)
+        fillPaint.color = withAlpha(gold, 115)
+        canvas.drawArc(rect, 180f, 180f, true, fillPaint)
+        strokePaint.color = Color.WHITE
+        strokePaint.strokeWidth = 1.6f * scale
+        canvas.drawArc(rect, 195f, 150f, false, strokePaint)
+
+        // Animated golden equatorial porthole lights
+        for (i in -2..2) {
+            val pulse = (0.55f + 0.45f * sin(time * 12f + i * 1.2f))
+            fillPaint.color = withAlpha(gold, (140 + 115 * pulse).toInt().coerceIn(0, 255))
+            canvas.drawCircle(cx + i * 10.5f * scale, cy + 1f * scale, 2.3f * scale, fillPaint)
+        }
     }
 
     fun drawPixelExplosion(
@@ -327,24 +430,44 @@ class VectorSprites {
         scale: Float,
         time: Float
     ) {
-        val matrix = when {
-            explosion.isPlayer -> if (((time * 18f).toInt() % 2) == 0) CLASSIC_PLAYER_EXPLOSION_0 else CLASSIC_PLAYER_EXPLOSION_1
-            else -> CLASSIC_EXPLOSION
+        val progress = (1f - (explosion.life / explosion.maxLife)).coerceIn(0f, 1f)
+        val alpha = ((1f - progress).coerceIn(0.18f, 1f) * 255f).toInt()
+        val color = explosion.colorArgb.toInt()
+
+        if (explosion.isPlayer) {
+            val matrix = if (((time * 18f).toInt() % 2) == 0) CLASSIC_PLAYER_EXPLOSION_0 else CLASSIC_PLAYER_EXPLOSION_1
+            drawMicroVoxelMatrix(
+                canvas = canvas,
+                matrix = matrix,
+                cx = cx,
+                cy = cy,
+                cellPx = 3.8f * scale,
+                color = withAlpha(color, alpha),
+                glowAlpha = (70 * (1f - progress)).toInt()
+            )
+            return
         }
-        val cell = when {
-            explosion.isPlayer -> 3.8f * scale
-            explosion.isUfo -> 4.2f * scale
-            else -> 3.4f * scale
+
+        // Radial core flash (fades quickly)
+        val flashAlpha = ((1f - progress * 1.4f).coerceIn(0f, 1f) * 220f).toInt()
+        if (flashAlpha > 0) {
+            fillPaint.color = withAlpha(color, flashAlpha / 2)
+            canvas.drawCircle(cx, cy, (14f + 12f * progress) * scale, fillPaint)
+            fillPaint.color = withAlpha(Color.WHITE, flashAlpha)
+            canvas.drawCircle(cx, cy, (6f + 4f * progress) * scale, fillPaint)
         }
-        val alpha = ((explosion.life / explosion.maxLife).coerceIn(0.25f, 1f) * 255f).toInt()
+
+        // Hybrid 1978 starburst rays expanding gently outward
+        val rayScale = (1f + progress * 0.45f) * scale
+        val baseCell = (if (explosion.isUfo) 4.0f else 3.2f) * rayScale
         drawClassicPixelMatrix(
             canvas = canvas,
-            matrix = matrix,
+            matrix = CLASSIC_EXPLOSION,
             cx = cx,
             cy = cy,
-            cellPx = cell,
-            color = withAlpha(explosion.colorArgb.toInt(), alpha),
-            glowAlpha = 50
+            cellPx = baseCell,
+            color = withAlpha(blendTowardWhite(color, 0.35f), alpha),
+            glowAlpha = (60 * (1f - progress)).toInt()
         )
     }
 
@@ -354,13 +477,53 @@ class VectorSprites {
         cx: Float,
         cy: Float,
         cellPx: Float,
-        color: Int
+        color: Int,
+        frame: Int = 0
     ) {
+        val f = frame % 2
+        if (kind == 0) {
+            // Draw modernized UFO scaled to icon size
+            val ufoScale = (cellPx * 16f) / 68f
+            drawClassicUfo(
+                canvas = canvas,
+                ufo = Ufo(x = cx, y = cy, vx = 1f),
+                cx = cx,
+                cy = cy + 2f * ufoScale,
+                scale = ufoScale,
+                time = f * 0.5f
+            )
+            return
+        }
         val matrix = when (kind) {
-            0 -> CLASSIC_UFO
-            1 -> SQUID_0
-            2 -> CRAB_0
-            else -> OCTOPUS_0
+            1 -> if (f == 0) SQUID_0 else SQUID_1
+            2 -> if (f == 0) CRAB_0 else CRAB_1
+            else -> if (f == 0) OCTOPUS_0 else OCTOPUS_1
+        }
+        drawMicroVoxelMatrix(
+            canvas = canvas,
+            matrix = matrix,
+            cx = cx,
+            cy = cy,
+            cellPx = cellPx,
+            color = color,
+            glowAlpha = 48
+        )
+    }
+
+    fun drawAmbientSilhouette(
+        canvas: Canvas,
+        kind: Int,
+        cx: Float,
+        cy: Float,
+        cellPx: Float,
+        color: Int,
+        frame: Int
+    ) {
+        val f = frame % 2
+        val matrix = when (kind % 3) {
+            0 -> if (f == 0) SQUID_0 else SQUID_1
+            1 -> if (f == 0) CRAB_0 else CRAB_1
+            else -> if (f == 0) OCTOPUS_0 else OCTOPUS_1
         }
         drawClassicPixelMatrix(
             canvas = canvas,
@@ -369,8 +532,92 @@ class VectorSprites {
             cy = cy,
             cellPx = cellPx,
             color = color,
-            glowAlpha = 45
+            glowAlpha = 0
         )
+    }
+
+    private fun drawMicroVoxelMatrix(
+        canvas: Canvas,
+        matrix: Array<String>,
+        cx: Float,
+        cy: Float,
+        cellPx: Float,
+        color: Int,
+        glowAlpha: Int,
+        eyeFlash: Boolean = false
+    ) {
+        val rows = matrix.size
+        val cols = matrix[0].length
+        val startX = cx - (cols * cellPx) * 0.5f
+        val startY = cy - (rows * cellPx) * 0.5f
+        val bloomColor = withAlpha(color, glowAlpha)
+        val highlightColor = withAlpha(blendTowardWhite(color, 0.50f), Color.alpha(color))
+        val shadeColor = withAlpha(scaleColor(color, 0.65f), Color.alpha(color))
+        val pad = cellPx * 0.06f
+        val corner = cellPx * 0.16f
+
+        for (r in 0 until rows) {
+            val rowStr = matrix[r]
+            for (c in 0 until cols) {
+                val ch = rowStr[c]
+                if (ch == '.') continue
+                val x0 = startX + c * cellPx
+                val y0 = startY + r * cellPx
+
+                if (glowAlpha > 0) {
+                    fillPaint.color = bloomColor
+                    rect.set(x0 - cellPx * 0.18f, y0 - cellPx * 0.18f, x0 + cellPx * 1.18f, y0 + cellPx * 1.18f)
+                    canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, fillPaint)
+                }
+
+                // Bottom-right micro-bevel shadow
+                fillPaint.color = shadeColor
+                rect.set(x0 + pad, y0 + pad, x0 + cellPx - pad, y0 + cellPx - pad)
+                canvas.drawRoundRect(rect, corner, corner, fillPaint)
+
+                // Main illuminated voxel face
+                fillPaint.color = if (ch == 'E' && eyeFlash) Color.WHITE else color
+                rect.set(x0 + pad, y0 + pad, x0 + cellPx - pad * 1.8f, y0 + cellPx - pad * 1.8f)
+                canvas.drawRoundRect(rect, corner, corner, fillPaint)
+
+                // Top-left specular rim highlight
+                fillPaint.color = highlightColor
+                canvas.drawRect(
+                    x0 + pad * 1.5f,
+                    y0 + pad * 1.5f,
+                    x0 + cellPx - pad * 2.4f,
+                    y0 + pad * 1.5f + cellPx * 0.18f,
+                    fillPaint
+                )
+
+                // Subtle recessed dark eye accent on 'E' cells when not flashing
+                if (ch == 'E' && !eyeFlash) {
+                    fillPaint.color = withAlpha(0xFF040A0E.toInt(), (Color.alpha(color) * 0.68f).toInt())
+                    rect.set(
+                        x0 + cellPx * 0.28f,
+                        y0 + cellPx * 0.28f,
+                        x0 + cellPx * 0.72f,
+                        y0 + cellPx * 0.72f
+                    )
+                    canvas.drawRoundRect(rect, corner * 0.5f, corner * 0.5f, fillPaint)
+                }
+            }
+        }
+    }
+
+    private fun blendTowardWhite(argb: Int, amount: Float): Int {
+        val t = amount.coerceIn(0f, 1f)
+        val r = (Color.red(argb) + (255 - Color.red(argb)) * t).toInt().coerceIn(0, 255)
+        val g = (Color.green(argb) + (255 - Color.green(argb)) * t).toInt().coerceIn(0, 255)
+        val b = (Color.blue(argb) + (255 - Color.blue(argb)) * t).toInt().coerceIn(0, 255)
+        return Color.argb(Color.alpha(argb), r, g, b)
+    }
+
+    private fun scaleColor(argb: Int, factor: Float): Int {
+        val r = (Color.red(argb) * factor).toInt().coerceIn(0, 255)
+        val g = (Color.green(argb) * factor).toInt().coerceIn(0, 255)
+        val b = (Color.blue(argb) * factor).toInt().coerceIn(0, 255)
+        return Color.argb(Color.alpha(argb), r, g, b)
     }
 
     private fun drawClassicPixelMatrix(

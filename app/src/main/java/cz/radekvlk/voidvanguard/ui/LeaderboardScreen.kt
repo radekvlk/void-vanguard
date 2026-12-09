@@ -302,12 +302,17 @@ fun LeaderboardScreen(
                         modeEntries.forEachIndexed { index, entry ->
                             val rank = index + 1
                             val rowColor = when (rank) {
-                                1 -> Color(0xFFFFE066)
+                                1 -> Color(0xFFFFD65A)
                                 2 -> Color(0xFFD8EEFF)
                                 3 -> Color(0xFFFFAB5E)
                                 else -> colors.textPrimary
                             }
-                            val bgAlpha = if (rank <= 3) 0.10f else 0.04f
+                            val bgColor = when (rank) {
+                                1 -> Color(0x22FFD65A)
+                                2 -> Color(0x14D8EEFF)
+                                3 -> Color(0x14FFAB5E)
+                                else -> Color(0x142A4842)
+                            }
                             val waveText = when {
                                 entry.victory -> "CLEAR"
                                 entry.mode == GameMode.CAMPAIGN -> "L${entry.sectorReached}•W${entry.waveReached}"
@@ -322,21 +327,21 @@ fun LeaderboardScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(rowColor.copy(alpha = bgAlpha))
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(bgColor)
                                     .border(
                                         BorderStroke(
                                             1.dp,
-                                            if (rank == 1) Color(0xFFFFE066).copy(alpha = 0.6f)
-                                            else colors.primary.copy(alpha = 0.16f)
+                                            if (rank == 1) Color(0x99FFD65A)
+                                            else colors.primary.copy(alpha = 0.18f)
                                         ),
-                                        RoundedCornerShape(8.dp)
+                                        RoundedCornerShape(10.dp)
                                     )
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "#$rank",
+                                    text = if (rank == 1) "#1 ★" else "#$rank",
                                     color = rowColor,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Black,
@@ -354,8 +359,10 @@ fun LeaderboardScreen(
                                     modifier = Modifier.weight(0.26f)
                                 )
                                 Text(
-                                    text = entry.score.toString().padStart(6, '0'),
-                                    color = if (rank == 1) Color(0xFFFFE066) else Color.White,
+                                    text = formatDimLeadingZeroScore(
+                                        entry.score,
+                                        brightColor = if (rank == 1) Color(0xFFFFE588) else Color.White
+                                    ),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Black,
                                     fontFamily = FontFamily.Monospace,

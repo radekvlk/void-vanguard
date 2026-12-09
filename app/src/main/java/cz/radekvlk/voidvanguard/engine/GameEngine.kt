@@ -162,6 +162,7 @@ class GameEngine(
             invulnTimer = if (isClassic) 0.8f else 1.2f
             empCharge = if (isClassic) 0f else 0.30f
             lastMoveSign = 1f
+            muzzleFlashTimer = 0f
             afterimages.clear()
         }
 
@@ -368,6 +369,7 @@ class GameEngine(
         if (player.invulnTimer > 0f) player.invulnTimer = (player.invulnTimer - dt).coerceAtLeast(0f)
         if (player.dashCooldown > 0f) player.dashCooldown = (player.dashCooldown - dt).coerceAtLeast(0f)
         if (player.fireCooldown > 0f) player.fireCooldown = (player.fireCooldown - dt).coerceAtLeast(0f)
+        if (player.muzzleFlashTimer > 0f) player.muzzleFlashTimer = (player.muzzleFlashTimer - dt).coerceAtLeast(0f)
 
         if (player.weapon != WeaponType.TWIN_PLASMA) {
             player.weaponTimer -= dt
@@ -446,6 +448,7 @@ class GameEngine(
     }
 
     private fun firePlayerWeapon() {
+        player.muzzleFlashTimer = 0.095f
         if (mode == GameMode.CLASSIC_1978) {
             projectiles += Projectile(
                 x = player.x,
@@ -1636,8 +1639,20 @@ class GameEngine(
         hitStopTimer = 0.045f
         emitSound(SoundEvent.PLAYER_HIT)
         emitHaptic(HapticEvent.PLAYER_HIT)
-        explosions += PixelExplosion(player.x, player.y, 0.45f, 0.45f, 0xFF33FF55L, isPlayer = true)
+        explosions += PixelExplosion(player.x, player.y, 0.45f, 0.45f, 0xFF38FF9CL, isPlayer = true)
         spawnBurst(player.x, player.y, 20, profile.selectedTheme.dangerNeonArgb, 260f)
+        if (mode == GameMode.CLASSIC_1978) {
+            projectiles.removeAll { !it.fromPlayer && it.y > WorldCoords.BUNKER_Y - 40f }
+            shockwaves += Shockwave(
+                x = player.x,
+                y = player.y,
+                radius = 12f,
+                maxRadius = 210f,
+                life = 0.38f,
+                maxLife = 0.38f,
+                colorArgb = 0xFF38FF9CL
+            )
+        }
 
         if (player.lives <= 0) {
             player.lives = 0
@@ -1683,6 +1698,9 @@ class GameEngine(
     }
 
     private fun updateEffects(dt: Float) {
+        for (b in bunkers) {
+            b.updateScorch(dt)
+        }
         val pIt = particles.iterator()
         while (pIt.hasNext()) {
             val pt = pIt.next()
