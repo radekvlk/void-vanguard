@@ -62,13 +62,15 @@ enum class DifficultyLevel(
     )
 }
 
-enum class GameMode(val title: String) {
-    CAMPAIGN("SECTOR CAMPAIGN"),
-    ENDLESS("ENDLESS ARCADE")
+enum class GameMode(val title: String, val shortTitle: String) {
+    CLASSIC_1978("CLASSIC 1978", "1978"),
+    CAMPAIGN("SECTOR CAMPAIGN", "CAMPAIGN"),
+    ENDLESS("ENDLESS ARCADE", "ENDLESS")
 }
 
 enum class VisualTheme(
     val displayName: String,
+    val shortName: String,
     val backgroundArgb: Long,
     val panelArgb: Long,
     val primaryNeonArgb: Long,
@@ -78,8 +80,21 @@ enum class VisualTheme(
     val gridColorArgb: Long,
     val bossNeonArgb: Long
 ) {
+    CLASSIC_1978(
+        displayName = "1978 Arcade CRT",
+        shortName = "1978",
+        backgroundArgb = 0xFF000000L,
+        panelArgb = 0xFF040A06L,
+        primaryNeonArgb = 0xFF33FF55L,
+        secondaryNeonArgb = 0xFFF5FFF8L,
+        dangerNeonArgb = 0xFFFF2A3CL,
+        shieldNeonArgb = 0xFF33FF55L,
+        gridColorArgb = 0xFF0B2E14L,
+        bossNeonArgb = 0xFFFF2A3CL
+    ),
     CYBER_CYAN(
         displayName = "Cyber Cyan",
+        shortName = "Cyber",
         backgroundArgb = 0xFF000000L,
         panelArgb = 0xFF050A12L,
         primaryNeonArgb = 0xFF00F0FFL,
@@ -91,6 +106,7 @@ enum class VisualTheme(
     ),
     RETRO_EMERALD(
         displayName = "Retro Emerald",
+        shortName = "Emerald",
         backgroundArgb = 0xFF000000L,
         panelArgb = 0xFF030D08L,
         primaryNeonArgb = 0xFF2BFF88L,
@@ -102,6 +118,7 @@ enum class VisualTheme(
     ),
     SYNTH_MAGENTA(
         displayName = "Synthwave Magenta",
+        shortName = "Synth",
         backgroundArgb = 0xFF000000L,
         panelArgb = 0xFF0D0412L,
         primaryNeonArgb = 0xFFFF3DF0L,
@@ -113,6 +130,7 @@ enum class VisualTheme(
     ),
     AMBER_CRT(
         displayName = "Amber Tactical",
+        shortName = "Amber",
         backgroundArgb = 0xFF000000L,
         panelArgb = 0xFF0F0902L,
         primaryNeonArgb = 0xFFFFB000L,

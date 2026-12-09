@@ -31,6 +31,7 @@ class GameEngine(
     val particles = mutableListOf<Particle>()
     val shockwaves = mutableListOf<Shockwave>()
     val floatingTexts = mutableListOf<FloatingText>()
+    val explosions = mutableListOf<PixelExplosion>()
 
     var boss: Boss? = null
         private set
@@ -81,9 +82,12 @@ class GameEngine(
     private var hitStopTimer = 0f
     private var waveTransitionTimer = 0f
     private var pendingNextWave = false
-    private val pendingEnemiesToAdd = mutableListOf<Enemy>()
+    private var pendingEnemiesToAdd = mutableListOf<Enemy>()
     private var pendingClearEnemyProjectiles = false
     private var pendingClearBossDrones = false
+    private var classicShotsFired = 0
+    private var bonusLifeAwarded = false
+    private var plungerColumnCursor = 0
 
     private val soundQueue = ArrayDeque<SoundEvent>(32)
     private val hapticQueue = ArrayDeque<HapticEvent>(16)
@@ -99,10 +103,10 @@ class GameEngine(
         waveInSector = 1
         totalWave = 1
         score = 0
-        bestScoreAtRunStart = if (selectedMode == GameMode.CAMPAIGN) {
-            playerProfile.campaignBestScore
-        } else {
-            playerProfile.endlessBestScore
+        bestScoreAtRunStart = when (selectedMode) {
+            GameMode.CLASSIC_1978 -> playerProfile.classicBestScore
+            GameMode.CAMPAIGN -> playerProfile.campaignBestScore
+            GameMode.ENDLESS -> playerProfile.endlessBestScore
         }
         runStarCores = 0
         combo = 1
@@ -115,6 +119,11 @@ class GameEngine(
         pendingEnemiesToAdd.clear()
         pendingClearEnemyProjectiles = false
         pendingClearBossDrones = false
+        classicShotsFired = 0
+        bonusLifeAwarded = false
+        plungerColumnCursor = 0
+        beatStep = 0
+        marchAnimFrame = 0
 
         enemies.clear()
         projectiles.clear()
@@ -122,19 +131,26 @@ class GameEngine(
         particles.clear()
         shockwaves.clear()
         floatingTexts.clear()
+        explosions.clear()
         boss = null
         ufo = null
         soundQueue.clear()
         hapticQueue.clear()
+        emitSound(SoundEvent.UFO_LOOP_STOP)
 
-        val baseLives = 3 + playerProfile.selectedChassis.bonusLives +
-            playerProfile.upgrades.bonusLives() + playerProfile.difficulty.bonusLives
+        val isClassic = selectedMode == GameMode.CLASSIC_1978
+        val baseLives = if (isClassic) {
+            3 + playerProfile.difficulty.bonusLives
+        } else {
+            3 + playerProfile.selectedChassis.bonusLives +
+                playerProfile.upgrades.bonusLives() + playerProfile.difficulty.bonusLives
+        }
         player.apply {
             x = WorldCoords.WORLD_W * 0.5f
             vx = 0f
             chassis = playerProfile.selectedChassis
             lives = baseLives
-            maxLives = baseLives + 1
+            maxLives = if (isClassic) 6 else baseLives + 1
             weapon = WeaponType.TWIN_PLASMA
             weaponTimer = 0f
             wingmanTimer = 0f
@@ -143,8 +159,8 @@ class GameEngine(
                 .coerceAtLeast(1.1f)
             dashCooldown = 0f
             dashActiveTimer = 0f
-            invulnTimer = 1.2f
-            empCharge = 0.30f
+            invulnTimer = if (isClassic) 0.8f else 1.2f
+            empCharge = if (isClassic) 0f else 0.30f
             lastMoveSign = 1f
             afterimages.clear()
         }
@@ -163,8 +179,10 @@ class GameEngine(
     fun setPaused(paused: Boolean) {
         if (paused && phase == GamePhase.PLAYING) {
             phase = GamePhase.PAUSED
+            if (ufo != null) emitSound(SoundEvent.UFO_LOOP_STOP)
         } else if (!paused && phase == GamePhase.PAUSED) {
             phase = GamePhase.PLAYING
+            if (ufo != null) emitSound(SoundEvent.UFO_LOOP_START)
         }
     }
 
@@ -201,6 +219,7 @@ class GameEngine(
         return HudSnapshot(
             phase = phase,
             mode = mode,
+            difficulty = profile.difficulty,
             sector = sector,
             sectorName = sectorName,
             waveInSector = waveInSector,
@@ -273,8 +292,21 @@ class GameEngine(
 
     private fun rebuildBunkers() {
         bunkers.clear()
-        val cellHp = 2 + if (profile.upgrades.bunkerArmor >= 3) 1 else 0
         val positions = listOf(185f, 395f, 605f, 815f)
+        if (mode == GameMode.CLASSIC_1978) {
+            for (bx in positions) {
+                bunkers += Bunker(
+                    centerX = bx,
+                    centerY = WorldCoords.BUNKER_Y,
+                    cols = 20,
+                    rows = 13,
+                    cellSize = 5.8f,
+                    maxCellHp = 1
+                )
+            }
+            return
+        }
+        val cellHp = 2 + if (profile.upgrades.bunkerArmor >= 3) 1 else 0
         for (bx in positions) {
             bunkers += Bunker(
                 centerX = bx,
@@ -317,6 +349,9 @@ class GameEngine(
         if (boss != null) {
             showBanner("LEVEL $sector BOSS: ${boss!!.name}", 2.6f)
             emitSound(SoundEvent.BOSS_WARNING)
+        } else if (mode == GameMode.CLASSIC_1978) {
+            beatTimer = 0.72f
+            showBanner("WAVE $totalWave", 1.5f)
         } else {
             showBanner("LEVEL $sector  •  WAVE $waveInSector", 1.8f)
         }
@@ -353,8 +388,10 @@ class GameEngine(
             if (ghost.alpha <= 0f) it.remove()
         }
 
+        val isClassic = mode == GameMode.CLASSIC_1978
+
         // Trigger Phase Dash
-        if (input.dashRequested && player.dashCooldown <= 0f && player.dashActiveTimer <= 0f) {
+        if (!isClassic && input.dashRequested && player.dashCooldown <= 0f && player.dashActiveTimer <= 0f) {
             val dir = when {
                 abs(input.dashDirHint) > 0.05f -> if (input.dashDirHint > 0f) 1f else -1f
                 abs(input.moveAxis) > 0.1f -> if (input.moveAxis > 0f) 1f else -1f
@@ -371,7 +408,7 @@ class GameEngine(
         }
 
         // Trigger EMP Nova
-        if (input.empRequested && player.empCharge >= 1f) {
+        if (!isClassic && input.empRequested && player.empCharge >= 1f) {
             triggerEmpNova()
         }
 
@@ -398,12 +435,34 @@ class GameEngine(
 
         // Firing
         val wantsFire = profile.autoFireEnabled || input.manualFireHeld
-        if (wantsFire && player.fireCooldown <= 0f) {
+        val canFire = if (isClassic) {
+            player.fireCooldown <= 0f && projectiles.none { it.fromPlayer }
+        } else {
+            player.fireCooldown <= 0f
+        }
+        if (wantsFire && canFire) {
             firePlayerWeapon()
         }
     }
 
     private fun firePlayerWeapon() {
+        if (mode == GameMode.CLASSIC_1978) {
+            projectiles += Projectile(
+                x = player.x,
+                y = player.y - 22f,
+                vx = 0f,
+                vy = -1060f,
+                fromPlayer = true,
+                kind = ProjectileKind.PLAYER_CLASSIC_LASER,
+                damage = 1,
+                radius = 4.5f
+            )
+            player.fireCooldown = 0.065f
+            classicShotsFired += 1
+            emitSound(SoundEvent.FIRE_CLASSIC)
+            emitHaptic(HapticEvent.LIGHT_FIRE)
+            return
+        }
         val rateBoost = player.chassis.fireRateMultiplier * profile.upgrades.fireRateMultiplier()
         val cdMult = profile.difficulty.playerFireCooldownMult
         when (player.weapon) {
@@ -529,18 +588,24 @@ class GameEngine(
 
     private fun updateUfo(dt: Float) {
         val current = ufo
+        val isClassic = mode == GameMode.CLASSIC_1978
         if (current == null) {
-            if (boss == null) {
+            val allowSpawn = if (isClassic) enemies.size >= 8 else boss == null
+            if (allowSpawn) {
                 ufoSpawnTimer -= dt
                 if (ufoSpawnTimer <= 0f) {
                     val fromLeft = rng.nextBoolean()
                     ufo = Ufo(
                         x = if (fromLeft) WorldCoords.ARENA_LEFT - 20f else WorldCoords.ARENA_RIGHT + 20f,
-                        vx = if (fromLeft) 165f else -165f,
-                        hp = 2 + (sector - 1) / 2
+                        vx = if (fromLeft) {
+                            if (isClassic) 155f else 165f
+                        } else {
+                            if (isClassic) -155f else -165f
+                        },
+                        hp = if (isClassic) 1 else 2 + (sector - 1) / 2
                     )
-                    ufoSpawnTimer = 18f + rng.nextFloat() * 8f
-                    emitSound(SoundEvent.UFO_HUM)
+                    ufoSpawnTimer = if (isClassic) 19f + rng.nextFloat() * 7f else 18f + rng.nextFloat() * 8f
+                    emitSound(SoundEvent.UFO_LOOP_START)
                 }
             }
             return
@@ -550,11 +615,16 @@ class GameEngine(
         current.x += current.vx * dt
         if (current.x < WorldCoords.ARENA_LEFT - 60f || current.x > WorldCoords.ARENA_RIGHT + 60f) {
             ufo = null
+            emitSound(SoundEvent.UFO_LOOP_STOP)
         }
     }
 
     private fun updateEnemies(dt: Float) {
         if (enemies.isEmpty()) return
+        if (mode == GameMode.CLASSIC_1978) {
+            updateClassicEnemies(dt)
+            return
+        }
 
         val aliveRatio = (enemies.size.toFloat() / initialEnemyCount.toFloat()).coerceIn(0.05f, 1f)
         val speedFactor = 1f + (1f - aliveRatio) * 1.95f
@@ -703,6 +773,136 @@ class GameEngine(
                     shooter.fireTelegraphTimer = 0.22f
                     val aimed = shooter.type == EnemyType.WEAVER || rng.nextFloat() < profile.difficulty.aimedShotChance
                     fireEnemyShot(shooter, aimed = aimed)
+                }
+            }
+        }
+    }
+
+    private fun updateClassicEnemies(dt: Float) {
+        for (e in enemies) {
+            if (e.hitFlashTimer > 0f) e.hitFlashTimer = (e.hitFlashTimer - dt).coerceAtLeast(0f)
+            if (e.fireTelegraphTimer > 0f) e.fireTelegraphTimer = (e.fireTelegraphTimer - dt).coerceAtLeast(0f)
+        }
+
+        val frac = ((enemies.size - 1).coerceAtLeast(0)) / 54f
+        val curve = 0.072f + 0.68f * (frac * frac * 0.55f + frac * 0.45f)
+        val waveFactor = 1f + (totalWave - 1).coerceAtMost(8) * 0.045f
+        val interval = (curve / (profile.difficulty.enemySpeedMult * waveFactor)).coerceIn(0.065f, 0.85f)
+
+        beatTimer = minOf(beatTimer, interval) - dt
+        if (beatTimer <= 0f) {
+            beatTimer = interval
+            beatStep = (beatStep + 1) % 4
+            marchAnimFrame = beatStep % 2
+            emitSound(SoundEvent.BEAT_PULSE(beatStep))
+
+            val stepMag = if (enemies.size <= 2) 18f else 14f
+            val shiftX = formationDir * stepMag
+            var edgeReached = false
+            for (e in enemies) {
+                val nextX = e.x + shiftX
+                if (nextX >= WorldCoords.ARENA_RIGHT - 28f && formationDir > 0f) {
+                    edgeReached = true
+                    break
+                }
+                if (nextX <= WorldCoords.ARENA_LEFT + 28f && formationDir < 0f) {
+                    edgeReached = true
+                    break
+                }
+            }
+
+            if (edgeReached) {
+                formationDir *= -1f
+                val dropY = 26f
+                for (e in enemies) {
+                    e.y += dropY
+                    e.homeY += dropY
+                }
+            } else {
+                for (e in enemies) {
+                    e.x += shiftX
+                    e.homeX += shiftX
+                }
+            }
+
+            var invaded = false
+            for (e in enemies) {
+                for (b in bunkers) {
+                    if (e.y + e.type.radius >= b.top && e.y - e.type.radius <= b.top + b.height) {
+                        b.erodeAt(e.x, e.y, e.type.radius + 8f, 3)
+                    }
+                }
+                if (e.y + e.type.radius >= WorldCoords.DANGER_LINE_Y) {
+                    invaded = true
+                }
+            }
+
+            if (invaded) {
+                player.lives = 0
+                phase = GamePhase.GAME_OVER
+                ufo = null
+                emitSound(SoundEvent.UFO_LOOP_STOP)
+                emitSound(SoundEvent.PLAYER_HIT)
+                emitSound(SoundEvent.GAME_OVER)
+                emitHaptic(HapticEvent.PLAYER_HIT)
+                showBanner("EARTH INVADED!", 2.5f)
+                return
+            }
+        }
+
+        // Classic bottom-of-column firing (Squiggly, Plunger, Rolling)
+        enemyFireTimer -= dt
+        if (enemyFireTimer <= 0f && enemies.isNotEmpty()) {
+            enemyFireTimer = enemyFireInterval * (0.72f + rng.nextFloat() * 0.45f)
+            val maxEnemyShots = when (profile.difficulty) {
+                cz.radekvlk.voidvanguard.model.DifficultyLevel.EASY -> 3
+                cz.radekvlk.voidvanguard.model.DifficultyLevel.NORMAL -> 4
+                cz.radekvlk.voidvanguard.model.DifficultyLevel.HARD -> 5
+            }
+            val activeEnemyShots = projectiles.count { !it.fromPlayer }
+            if (activeEnemyShots < maxEnemyShots) {
+                val bottomByCol = LinkedHashMap<Int, Enemy>(11)
+                for (e in enemies) {
+                    if (e.y >= WorldCoords.BUNKER_Y - 24f) continue
+                    val colKey = (e.homeX / 30f).toInt()
+                    val existing = bottomByCol[colKey]
+                    if (existing == null || e.y > existing.y) {
+                        bottomByCol[colKey] = e
+                    }
+                }
+                val bottomShooters = bottomByCol.values.sortedBy { it.x }
+                if (bottomShooters.isNotEmpty()) {
+                    val roll = rng.nextFloat()
+                    val (shooter, kind, vy) = when {
+                        roll < 0.36f -> {
+                            // Rolling shot: aimed from column closest to player
+                            val nearest = bottomShooters.minBy { abs(it.x - player.x) }
+                            Triple(nearest, ProjectileKind.ENEMY_ROLLING, 350f)
+                        }
+                        roll < 0.70f -> {
+                            // Plunger shot: sweeps across columns
+                            val picked = bottomShooters[plungerColumnCursor % bottomShooters.size]
+                            plungerColumnCursor = (plungerColumnCursor + 1) % bottomShooters.size
+                            Triple(picked, ProjectileKind.ENEMY_PLUNGER, 330f)
+                        }
+                        else -> {
+                            // Squiggly shot: random column, fast
+                            val picked = bottomShooters[rng.nextInt(bottomShooters.size)]
+                            Triple(picked, ProjectileKind.ENEMY_SQUIGGLY, 395f)
+                        }
+                    }
+                    shooter.fireTelegraphTimer = 0.16f
+                    projectiles += Projectile(
+                        x = shooter.x,
+                        y = shooter.y + 16f,
+                        vx = 0f,
+                        vy = vy,
+                        fromPlayer = false,
+                        kind = kind,
+                        damage = 1,
+                        radius = 5.5f
+                    )
+                    emitSound(SoundEvent.ENEMY_FIRE)
                 }
             }
         }
@@ -949,12 +1149,16 @@ class GameEngine(
     }
 
     private fun updateProjectiles(dt: Float) {
-        val it = projectiles.iterator()
-        while (it.hasNext()) {
-            val p = it.next()
+        if (projectiles.isEmpty()) return
+        val removed = BooleanArray(projectiles.size)
+        val isClassic = mode == GameMode.CLASSIC_1978
+
+        // Pass 1: Move projectiles and handle bounds
+        for (i in projectiles.indices) {
+            val p = projectiles[i]
             p.life -= dt
             if (p.life <= 0f) {
-                it.remove()
+                removed[i] = true
                 continue
             }
 
@@ -965,51 +1169,91 @@ class GameEngine(
             p.x += p.vx * dt
             p.y += p.vy * dt
 
-            if (p.x < WorldCoords.ARENA_LEFT - 20f || p.x > WorldCoords.ARENA_RIGHT + 20f ||
-                p.y < -30f || p.y > WorldCoords.WORLD_H + 30f
-            ) {
-                it.remove()
+            if (isClassic && p.fromPlayer && p.y <= WorldCoords.ARENA_TOP) {
+                spawnBurst(p.x, WorldCoords.ARENA_TOP, 5, 0xFFFF2A3CL, 110f)
+                removed[i] = true
                 continue
             }
 
-            // Enemy shots erode bunkers; player shots (except Piercing Railgun) also collide with own bunkers
-            // so players must maneuver into tactical gaps instead of camping directly beneath a bunker.
+            if (p.x < WorldCoords.ARENA_LEFT - 20f || p.x > WorldCoords.ARENA_RIGHT + 20f ||
+                p.y < -30f || p.y > WorldCoords.WORLD_H + 30f
+            ) {
+                removed[i] = true
+            }
+        }
+
+        // Pass 2: Mid-air player-vs-enemy projectile interception
+        for (i in projectiles.indices) {
+            if (removed[i]) continue
+            val p = projectiles[i]
+            if (!p.fromPlayer) continue
+            for (j in projectiles.indices) {
+                if (removed[j]) continue
+                val other = projectiles[j]
+                if (other.fromPlayer || other.kind == ProjectileKind.BOSS_ORB) continue
+                if (hypot(p.x - other.x, p.y - other.y) <= p.radius + other.radius + 4f) {
+                    removed[j] = true
+                    spawnBurst(
+                        (p.x + other.x) * 0.5f,
+                        (p.y + other.y) * 0.5f,
+                        6,
+                        0xFFFFFFFFL,
+                        140f
+                    )
+                    emitSound(SoundEvent.SHOT_CLASH)
+                    p.pierceRemaining -= 1
+                    if (p.pierceRemaining <= 0) {
+                        removed[i] = true
+                        break
+                    }
+                }
+            }
+        }
+
+        // Pass 3: Bunkers, player, UFO, enemies, boss
+        for (i in projectiles.indices) {
+            if (removed[i]) continue
+            val p = projectiles[i]
+
             if (!p.fromPlayer) {
                 var blockedByBunker = false
                 for (b in bunkers) {
                     if (b.hitTestAndErode(p.x, p.y, p.radius + 7f, p.damage)) {
                         blockedByBunker = true
+                        emitSound(SoundEvent.BUNKER_HIT)
                         spawnBurst(p.x, p.y, 4, profile.selectedTheme.shieldNeonArgb, 110f)
                         break
                     }
                 }
                 if (blockedByBunker) {
-                    it.remove()
+                    removed[i] = true
                     continue
                 }
 
-                // Check player hit
                 if (player.invulnTimer <= 0f &&
                     hypot(p.x - player.x, p.y - player.y) <= player.radius * 0.78f + p.radius
                 ) {
                     damagePlayer()
-                    it.remove()
-                    continue
+                    removed[i] = true
                 }
                 continue
             }
 
-            if (profile.difficulty.ownBunkerBlocksPlayerShots && p.kind != ProjectileKind.PLAYER_RAILGUN) {
+            val ownBunkerBlocks = isClassic ||
+                (profile.difficulty.ownBunkerBlocksPlayerShots && p.kind != ProjectileKind.PLAYER_RAILGUN)
+            if (ownBunkerBlocks) {
                 var hitOwnBunker = false
                 for (b in bunkers) {
-                    if (b.hitTestAndErode(p.x, p.y, p.radius + 3.5f, 1)) {
+                    val blast = if (isClassic) 6.5f else p.radius + 3.5f
+                    if (b.hitTestAndErode(p.x, p.y, blast, 1)) {
                         hitOwnBunker = true
+                        emitSound(SoundEvent.BUNKER_HIT)
                         spawnBurst(p.x, p.y, 3, profile.selectedTheme.shieldNeonArgb, 85f)
                         break
                     }
                 }
                 if (hitOwnBunker) {
-                    it.remove()
+                    removed[i] = true
                     continue
                 }
             }
@@ -1027,7 +1271,7 @@ class GameEngine(
                     emitSound(SoundEvent.ENEMY_HIT)
                 }
                 if (p.pierceRemaining <= 0) {
-                    it.remove()
+                    removed[i] = true
                     continue
                 }
             }
@@ -1053,7 +1297,7 @@ class GameEngine(
                 }
             }
             if (consumed) {
-                it.remove()
+                removed[i] = true
                 continue
             }
 
@@ -1098,11 +1342,15 @@ class GameEngine(
                     p.hitEnemyIds += -1
                     p.pierceRemaining -= 1
                     if (p.pierceRemaining <= 0) {
-                        it.remove()
+                        removed[i] = true
                         continue
                     }
                 }
             }
+        }
+
+        for (i in projectiles.indices.reversed()) {
+            if (removed[i]) projectiles.removeAt(i)
         }
     }
 
@@ -1159,6 +1407,18 @@ class GameEngine(
         spawnSplitters: Boolean,
         grantsEmpCharge: Boolean = true
     ) {
+        val isClassic = mode == GameMode.CLASSIC_1978
+        if (isClassic) {
+            combo = 1
+            comboTimer = 0f
+            addScore(e.type.scoreValue)
+            emitSound(SoundEvent.ENEMY_EXPLODE)
+            emitHaptic(HapticEvent.ENEMY_KILL)
+            val expColor = if (e.y >= WorldCoords.BUNKER_Y - 68f) 0xFF33FF55L else 0xFFF5FFF8L
+            explosions += PixelExplosion(e.x, e.y, 0.17f, 0.17f, expColor)
+            return
+        }
+
         combo = (combo + 1).coerceAtMost(8)
         comboTimer = COMBO_WINDOW_SEC
         val pts = addScore(e.type.scoreValue)
@@ -1169,6 +1429,7 @@ class GameEngine(
 
         emitSound(SoundEvent.ENEMY_EXPLODE)
         emitHaptic(HapticEvent.ENEMY_KILL)
+        explosions += PixelExplosion(e.x, e.y, 0.16f, 0.16f, profile.selectedTheme.secondaryNeonArgb)
         spawnBurst(e.x, e.y, 14, profile.selectedTheme.secondaryNeonArgb, 240f)
         floatingTexts += FloatingText(e.x, e.y - 8f, "+$pts", 0.7f, 0.7f, profile.selectedTheme.primaryNeonArgb)
 
@@ -1208,10 +1469,23 @@ class GameEngine(
     }
 
     private fun onUfoDestroyed(u: Ufo) {
+        emitSound(SoundEvent.UFO_LOOP_STOP)
+        emitSound(SoundEvent.UFO_EXPLODE)
+        explosions += PixelExplosion(u.x, u.y, 0.36f, 0.36f, 0xFFFF2A3CL, isUfo = true)
+        if (mode == GameMode.CLASSIC_1978) {
+            val idx = (classicShotsFired - 1).coerceAtLeast(0) % CLASSIC_UFO_SCORES.size
+            val mysteryPts = CLASSIC_UFO_SCORES[idx]
+            addScore(mysteryPts)
+            hitStopTimer = 0.03f
+            shakeTrauma = (shakeTrauma + 0.24f).coerceAtMost(1f)
+            emitHaptic(HapticEvent.POWERUP)
+            spawnBurst(u.x, u.y, 14, 0xFFFF2A3CL, 230f)
+            floatingTexts += FloatingText(u.x, u.y, "$mysteryPts", 1.15f, 1.15f, 0xFFFF2A3CL)
+            return
+        }
         val pts = addScore(550)
         hitStopTimer = 0.035f
         shakeTrauma = (shakeTrauma + 0.32f).coerceAtMost(1f)
-        emitSound(SoundEvent.ENEMY_EXPLODE)
         emitHaptic(HapticEvent.POWERUP)
         spawnBurst(u.x, u.y, 22, 0xFFFFE066L, 290f)
         floatingTexts += FloatingText(u.x, u.y, "UFO +$pts", 1.0f, 1.0f, 0xFFFFE066L)
@@ -1362,11 +1636,13 @@ class GameEngine(
         hitStopTimer = 0.045f
         emitSound(SoundEvent.PLAYER_HIT)
         emitHaptic(HapticEvent.PLAYER_HIT)
+        explosions += PixelExplosion(player.x, player.y, 0.45f, 0.45f, 0xFF33FF55L, isPlayer = true)
         spawnBurst(player.x, player.y, 20, profile.selectedTheme.dangerNeonArgb, 260f)
 
         if (player.lives <= 0) {
             player.lives = 0
             phase = GamePhase.GAME_OVER
+            emitSound(SoundEvent.UFO_LOOP_STOP)
             emitSound(SoundEvent.GAME_OVER)
         }
     }
@@ -1374,6 +1650,16 @@ class GameEngine(
     private fun checkWaveCompletion() {
         if (enemies.isNotEmpty() || boss != null || pendingNextWave) return
         emitSound(SoundEvent.WAVE_CLEAR)
+        if (mode == GameMode.CLASSIC_1978) {
+            if (ufo != null) {
+                ufo = null
+                emitSound(SoundEvent.UFO_LOOP_STOP)
+            }
+            pendingNextWave = true
+            waveTransitionTimer = 1.25f
+            showBanner("WAVE $totalWave CLEARED", 1.15f)
+            return
+        }
         if (waveInSector < WaveDirector.WAVES_PER_LEVEL) {
             pendingNextWave = true
             waveTransitionTimer = 1.15f
@@ -1390,6 +1676,9 @@ class GameEngine(
     private fun advanceWaveInternal() {
         waveInSector += 1
         totalWave += 1
+        if (mode == GameMode.CLASSIC_1978) {
+            rebuildBunkers()
+        }
         spawnCurrentWave()
     }
 
@@ -1430,6 +1719,15 @@ class GameEngine(
                 ft.y -= 36f * dt
             }
         }
+
+        val eIt = explosions.iterator()
+        while (eIt.hasNext()) {
+            val ex = eIt.next()
+            ex.life -= dt
+            if (ex.life <= 0f) {
+                eIt.remove()
+            }
+        }
     }
 
     private fun spawnBurst(x: Float, y: Float, count: Int, colorArgb: Long, maxSpeed: Float) {
@@ -1451,8 +1749,15 @@ class GameEngine(
     }
 
     private fun addScore(basePoints: Int): Int {
-        val gained = basePoints * combo
+        val gained = if (mode == GameMode.CLASSIC_1978) basePoints else basePoints * combo
         score += gained
+        if (mode == GameMode.CLASSIC_1978 && !bonusLifeAwarded && score >= 1500) {
+            bonusLifeAwarded = true
+            player.lives = (player.lives + 1).coerceAtMost(player.maxLives)
+            emitSound(SoundEvent.EXTRA_LIFE)
+            showBanner("1UP! BONUS CANNON", 2.0f)
+            floatingTexts += FloatingText(player.x, player.y - 36f, "1UP!", 1.4f, 1.4f, 0xFF33FF55L)
+        }
         return gained
     }
 
@@ -1471,5 +1776,8 @@ class GameEngine(
 
     companion object {
         private const val COMBO_WINDOW_SEC = 3.2f
+        private val CLASSIC_UFO_SCORES = intArrayOf(
+            100, 50, 50, 100, 150, 100, 100, 300, 100, 100, 100, 50, 150, 100, 50
+        )
     }
 }

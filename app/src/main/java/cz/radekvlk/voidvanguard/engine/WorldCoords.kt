@@ -11,4 +11,5 @@ object WorldCoords {
     const val BUNKER_Y = 782f
     const val PLAYER_Y = 898f
     const val DANGER_LINE_Y = 846f
+    const val GROUND_LINE_Y = 936f
 }

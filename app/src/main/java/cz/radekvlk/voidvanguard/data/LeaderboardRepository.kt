@@ -1,0 +1,206 @@
+package cz.radekvlk.voidvanguard.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import cz.radekvlk.voidvanguard.model.DifficultyLevel
+import cz.radekvlk.voidvanguard.model.GameMode
+import cz.radekvlk.voidvanguard.model.PlayerProfile
+
+data class HighScoreEntry(
+    val id: Long,
+    val pilotName: String,
+    val score: Int,
+    val mode: GameMode,
+    val difficulty: DifficultyLevel,
+    val waveReached: Int,
+    val sectorReached: Int,
+    val victory: Boolean = false,
+    val timestampMs: Long = id
+)
+
+object LeaderboardLogic {
+    const val MAX_ENTRIES_PER_MODE = 10
+
+    fun sanitizePilotName(raw: String): String {
+        val cleaned = raw.trim()
+            .uppercase()
+            .filter { it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
+            .take(8)
+        return cleaned.ifEmpty { "ACE" }
+    }
+
+    fun entriesForMode(all: List<HighScoreEntry>, mode: GameMode): List<HighScoreEntry> {
+        return all.asSequence()
+            .filter { it.mode == mode && it.score > 0 }
+            .sortedWith(
+                compareByDescending<HighScoreEntry> { it.score }
+                    .thenByDescending { it.waveReached }
+                    .thenBy { it.timestampMs }
+            )
+            .take(MAX_ENTRIES_PER_MODE)
+            .toList()
+    }
+
+    fun qualifies(all: List<HighScoreEntry>, mode: GameMode, score: Int): Boolean {
+        if (score <= 0) return false
+        val current = entriesForMode(all, mode)
+        if (current.size < MAX_ENTRIES_PER_MODE) return true
+        return score > current.last().score
+    }
+
+    fun predictedRank(all: List<HighScoreEntry>, mode: GameMode, score: Int): Int? {
+        if (!qualifies(all, mode, score)) return null
+        val current = entriesForMode(all, mode)
+        val betterCount = current.count { it.score >= score }
+        return (betterCount + 1).coerceIn(1, MAX_ENTRIES_PER_MODE)
+    }
+
+    fun isNewTopRecord(all: List<HighScoreEntry>, mode: GameMode, score: Int): Boolean {
+        if (score <= 0) return false
+        val top = entriesForMode(all, mode).firstOrNull()?.score ?: 0
+        return score > top
+    }
+
+    fun insertEntry(all: List<HighScoreEntry>, entry: HighScoreEntry): List<HighScoreEntry> {
+        val normalized = entry.copy(pilotName = sanitizePilotName(entry.pilotName))
+        val others = all.filter { it.mode != normalized.mode }
+        val updatedMode = entriesForMode(
+            all.filter { it.mode == normalized.mode && it.id != normalized.id } + normalized,
+            normalized.mode
+        )
+        return others + updatedMode
+    }
+
+    fun clearMode(all: List<HighScoreEntry>, mode: GameMode): List<HighScoreEntry> {
+        return all.filter { it.mode != mode }
+    }
+
+    fun migrateLegacyBestScores(
+        existing: List<HighScoreEntry>,
+        profile: PlayerProfile,
+        nowMs: Long
+    ): List<HighScoreEntry> {
+        if (existing.isNotEmpty()) return existing
+        val seeded = mutableListOf<HighScoreEntry>()
+        if (profile.classicBestScore > 0) {
+            seeded += HighScoreEntry(
+                id = nowMs,
+                pilotName = "PILOT",
+                score = profile.classicBestScore,
+                mode = GameMode.CLASSIC_1978,
+                difficulty = profile.difficulty,
+                waveReached = 1,
+                sectorReached = 1,
+                timestampMs = nowMs
+            )
+        }
+        if (profile.campaignBestScore > 0) {
+            seeded += HighScoreEntry(
+                id = nowMs + 1,
+                pilotName = "PILOT",
+                score = profile.campaignBestScore,
+                mode = GameMode.CAMPAIGN,
+                difficulty = profile.difficulty,
+                waveReached = 1,
+                sectorReached = profile.highestUnlockedSector.coerceIn(1, 5),
+                timestampMs = nowMs + 1
+            )
+        }
+        if (profile.endlessBestScore > 0) {
+            seeded += HighScoreEntry(
+                id = nowMs + 2,
+                pilotName = "PILOT",
+                score = profile.endlessBestScore,
+                mode = GameMode.ENDLESS,
+                difficulty = profile.difficulty,
+                waveReached = 1,
+                sectorReached = 1,
+                timestampMs = nowMs + 2
+            )
+        }
+        return seeded
+    }
+
+    fun serialize(entries: List<HighScoreEntry>): String {
+        return entries.joinToString("\n") { e ->
+            listOf(
+                "v1",
+                e.id.toString(),
+                sanitizePilotName(e.pilotName),
+                e.score.coerceAtLeast(0).toString(),
+                e.mode.name,
+                e.difficulty.name,
+                e.waveReached.coerceAtLeast(1).toString(),
+                e.sectorReached.coerceAtLeast(1).toString(),
+                e.victory.toString(),
+                e.timestampMs.toString()
+            ).joinToString("|")
+        }
+    }
+
+    fun deserialize(raw: String): List<HighScoreEntry> {
+        if (raw.isBlank()) return emptyList()
+        val parsed = mutableListOf<HighScoreEntry>()
+        for (line in raw.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            val parts = trimmed.split('|')
+            if (parts.size < 10 || parts[0] != "v1") continue
+            val entry = runCatching {
+                val id = parts[1].toLong()
+                val pilot = sanitizePilotName(parts[2])
+                val score = parts[3].toInt()
+                val mode = GameMode.valueOf(parts[4])
+                val difficulty = DifficultyLevel.valueOf(parts[5])
+                val wave = parts[6].toInt().coerceAtLeast(1)
+                val sector = parts[7].toInt().coerceAtLeast(1)
+                val victory = parts[8].toBooleanStrict()
+                val timestamp = parts[9].toLong()
+                if (score <= 0) return@runCatching null
+                HighScoreEntry(
+                    id = id,
+                    pilotName = pilot,
+                    score = score,
+                    mode = mode,
+                    difficulty = difficulty,
+                    waveReached = wave,
+                    sectorReached = sector,
+                    victory = victory,
+                    timestampMs = timestamp
+                )
+            }.getOrNull()
+            if (entry != null) parsed += entry
+        }
+        return GameMode.entries.flatMap { mode -> entriesForMode(parsed, mode) }
+    }
+}
+
+interface LeaderboardStore {
+    fun loadAll(): List<HighScoreEntry>
+    fun saveAll(entries: List<HighScoreEntry>)
+}
+
+class SharedPreferencesLeaderboardRepository(context: Context) : LeaderboardStore {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    override fun loadAll(): List<HighScoreEntry> {
+        val raw = prefs.getString(KEY_ENTRIES, "") ?: ""
+        return LeaderboardLogic.deserialize(raw)
+    }
+
+    override fun saveAll(entries: List<HighScoreEntry>) {
+        val normalized = GameMode.entries.flatMap { mode ->
+            LeaderboardLogic.entriesForMode(entries, mode)
+        }
+        prefs.edit()
+            .putString(KEY_ENTRIES, LeaderboardLogic.serialize(normalized))
+            .apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "void_vanguard_leaderboard"
+        private const val KEY_ENTRIES = "entries_v1"
+    }
+}

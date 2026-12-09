@@ -52,10 +52,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import cz.radekvlk.voidvanguard.audio.SynthAudioEngine
+import cz.radekvlk.voidvanguard.data.HighScoreEntry
 import cz.radekvlk.voidvanguard.engine.GameEngine
 import cz.radekvlk.voidvanguard.haptics.HapticController
 import cz.radekvlk.voidvanguard.model.FoldLayoutInfo
 import cz.radekvlk.voidvanguard.model.FoldPosture
+import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.model.HudSnapshot
 import cz.radekvlk.voidvanguard.model.PlayerProfile
@@ -71,11 +73,16 @@ import kotlin.math.abs
 fun CockpitGameScreen(
     engine: GameEngine,
     profile: PlayerProfile,
+    leaderboardEntries: List<HighScoreEntry>,
+    hasSavedHighScore: Boolean,
+    savedHighScoreId: Long?,
     foldInfo: FoldLayoutInfo,
     audioEngine: SynthAudioEngine,
     hapticController: HapticController,
     onUpdateProfile: (PlayerProfile) -> Unit,
     onRunEnded: (HudSnapshot) -> Unit,
+    onSaveHighScore: (String) -> Unit,
+    onOpenLeaderboard: () -> Unit,
     onRestartRun: () -> Unit,
     onOpenHangar: () -> Unit,
     onExitToTitle: () -> Unit
@@ -98,7 +105,10 @@ fun CockpitGameScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { canvasView.stopLoop() }
+        onDispose {
+            audioEngine.stopUfoLoop()
+            canvasView.stopLoop()
+        }
     }
 
     LaunchedEffect(profile) {
@@ -123,7 +133,11 @@ fun CockpitGameScreen(
 
     // Persist star cores & high score once when run finishes
     LaunchedEffect(hud.phase) {
+        if (hud.phase == GamePhase.PAUSED || hud.phase == GamePhase.SECTOR_CLEAR) {
+            audioEngine.stopUfoLoop()
+        }
         if (hud.phase == GamePhase.GAME_OVER || hud.phase == GamePhase.VICTORY) {
+            audioEngine.stopUfoLoop()
             if (outcomeRecordedForPhase != hud.phase) {
                 outcomeRecordedForPhase = hud.phase
                 onRunEnded(hud)
@@ -184,6 +198,14 @@ fun CockpitGameScreen(
             GamePhaseOverlay(
                 hud = hud,
                 profile = profile,
+                leaderboardEntries = leaderboardEntries,
+                hasSavedHighScore = hasSavedHighScore,
+                savedHighScoreId = savedHighScoreId,
+                onSaveHighScore = onSaveHighScore,
+                onOpenLeaderboard = {
+                    audioEngine.stopUfoLoop()
+                    onOpenLeaderboard()
+                },
                 onResume = {
                     engine.setPaused(false)
                     hud = engine.snapshotHud()
@@ -192,10 +214,19 @@ fun CockpitGameScreen(
                     engine.advanceAfterSectorClear()
                     hud = engine.snapshotHud()
                 },
-                onRestart = onRestartRun,
-                onOpenHangar = onOpenHangar,
+                onRestart = {
+                    audioEngine.stopUfoLoop()
+                    onRestartRun()
+                },
+                onOpenHangar = {
+                    audioEngine.stopUfoLoop()
+                    onOpenHangar()
+                },
                 onOpenSettings = { showSettings = true },
-                onExitToTitle = onExitToTitle
+                onExitToTitle = {
+                    audioEngine.stopUfoLoop()
+                    onExitToTitle()
+                }
             )
         }
 
@@ -311,7 +342,7 @@ private fun FullScreenEdgeToEdgeLayout(
         SlidePillIndicator(
             thumbFraction = sliderThumbFraction,
             active = dragActive,
-            accentColor = Color(0xFF00F0FF),
+            accentColor = colors.primary,
             modifier = Modifier
                 .align(if (moveOnLeft) Alignment.BottomStart else Alignment.BottomEnd)
                 .safeDrawingPadding()
@@ -324,37 +355,42 @@ private fun FullScreenEdgeToEdgeLayout(
                 .height(sliderHeight)
         )
 
-        // 5. Floating translucent circular DASH & EMP (+ FIRE) buttons on opposite corner
-        Row(
-            modifier = Modifier
-                .align(if (moveOnLeft) Alignment.BottomEnd else Alignment.BottomStart)
-                .safeDrawingPadding()
-                .padding(
-                    start = if (moveOnLeft) 0.dp else 18.dp,
-                    end = if (moveOnLeft) 18.dp else 0.dp,
-                    bottom = 14.dp
-                ),
-            horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CircularDashButton(
-                cooldownFraction = hud.dashCooldownFraction,
-                accentColor = Color(0xFF00F0FF),
-                onTrigger = { onDash(lastDragSign) },
-                modifier = Modifier.size(btnSize)
-            )
-            CircularEmpButton(
-                charge = hud.empCharge,
-                accentColor = Color(0xFFFF3DF0),
-                onTrigger = onEmp,
-                modifier = Modifier.size(btnSize)
-            )
-            if (!profile.autoFireEnabled) {
-                CircularFireButton(
-                    accentColor = Color(0xFF2BFF88),
-                    onFireHeld = onFireHeld,
-                    modifier = Modifier.size(btnSize)
-                )
+        // 5. Floating translucent circular action buttons on opposite corner
+        val isClassic = hud.mode == GameMode.CLASSIC_1978
+        if (!isClassic || !profile.autoFireEnabled) {
+            Row(
+                modifier = Modifier
+                    .align(if (moveOnLeft) Alignment.BottomEnd else Alignment.BottomStart)
+                    .safeDrawingPadding()
+                    .padding(
+                        start = if (moveOnLeft) 0.dp else 18.dp,
+                        end = if (moveOnLeft) 18.dp else 0.dp,
+                        bottom = 14.dp
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!isClassic) {
+                    CircularDashButton(
+                        cooldownFraction = hud.dashCooldownFraction,
+                        accentColor = colors.primary,
+                        onTrigger = { onDash(lastDragSign) },
+                        modifier = Modifier.size(btnSize)
+                    )
+                    CircularEmpButton(
+                        charge = hud.empCharge,
+                        accentColor = colors.secondary,
+                        onTrigger = onEmp,
+                        modifier = Modifier.size(btnSize)
+                    )
+                }
+                if (!profile.autoFireEnabled) {
+                    CircularFireButton(
+                        accentColor = if (isClassic) colors.primary else Color(0xFF2BFF88),
+                        onFireHeld = onFireHeld,
+                        modifier = Modifier.size(btnSize)
+                    )
+                }
             }
         }
     }
@@ -369,6 +405,8 @@ private fun FloatingArcadeTopHud(
     modifier: Modifier = Modifier
 ) {
     val sprites = remember { VectorSprites() }
+    val isClassic = hud.mode == GameMode.CLASSIC_1978
+    val primaryAccent = if (isClassic) Color(0xFF33FF55) else colors.primary
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -379,30 +417,30 @@ private fun FloatingArcadeTopHud(
             Column(horizontalAlignment = Alignment.Start) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "SCORE",
-                        color = Color(0xFF00F0FF),
+                        text = if (isClassic) "SCORE<1>" else "SCORE",
+                        color = primaryAccent,
                         fontSize = if (isWide) 14.sp else 11.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = hud.score.toString().padStart(6, '0'),
+                        text = hud.score.toString().padStart(5, '0'),
                         color = Color.White,
                         fontSize = if (isWide) 20.sp else 15.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace
                     )
-                    if (hud.combo > 1) {
+                    if (!isClassic && hud.combo > 1) {
                         Text(
                             text = "x${hud.combo}",
-                            color = Color(0xFFFF3DF0),
+                            color = colors.secondary,
                             fontSize = if (isWide) 13.sp else 11.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace
                         )
                     }
                 }
-                if (hud.activeWeapon != WeaponType.TWIN_PLASMA || hud.wingmanActive) {
+                if (!isClassic && (hud.activeWeapon != WeaponType.TWIN_PLASMA || hud.wingmanActive)) {
                     val accent = Color(hud.activeWeapon.accentColorArgb)
                     Text(
                         text = hud.activeWeapon.shortLabel + if (hud.wingmanActive) " + WING" else "",
@@ -414,38 +452,38 @@ private fun FloatingArcadeTopHud(
                 }
             }
 
-            // Center: HI + Level/Wave indicator
+            // Center: HI-SCORE + Level/Wave indicator
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "HI",
-                        color = Color(0xFFFFB000),
+                        text = if (isClassic) "HI-SCORE" else "HI",
+                        color = if (isClassic) Color(0xFFF5FFF8) else Color(0xFFFFB000),
                         fontSize = if (isWide) 14.sp else 11.sp,
                         fontWeight = FontWeight.Black,
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = hud.bestScore.toString().padStart(6, '0'),
-                        color = Color(0xFFFFE066),
+                        text = hud.bestScore.toString().padStart(5, '0'),
+                        color = if (isClassic) Color(0xFF33FF55) else Color(0xFFFFE066),
                         fontSize = if (isWide) 18.sp else 14.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
                     )
                 }
                 Text(
-                    text = if (hud.bossActive) {
-                        "LEVEL ${hud.sector} • BOSS"
-                    } else {
-                        "LVL ${hud.sector} • W${hud.waveInSector}/${hud.wavesPerLevel}"
+                    text = when {
+                        isClassic -> "WAVE ${hud.totalWave} • 1UP 1500"
+                        hud.bossActive -> "LEVEL ${hud.sector} • BOSS"
+                        else -> "LVL ${hud.sector} • W${hud.waveInSector}/${hud.wavesPerLevel}"
                     },
-                    color = Color(0xFF8AA8C7),
+                    color = if (isClassic) Color(0xFF9AC8A6) else Color(0xFF8AA8C7),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
             }
 
-            // Right: Mini-ship life icons + Pause button
+            // Right: Mini-ship / Classic cannon life icons + Pause button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -454,23 +492,33 @@ private fun FloatingArcadeTopHud(
                 if (iconCount > 0) {
                     Canvas(
                         modifier = Modifier
-                            .width((iconCount * if (isWide) 22 else 17).dp)
+                            .width((iconCount * if (isWide) 24 else 18).dp)
                             .height(22.dp)
                     ) {
                         val step = size.width / iconCount
                         val s = if (isWide) 1.05f else 0.85f
                         for (i in 0 until iconCount) {
-                            sprites.drawMiniShipIcon(
-                                canvas = drawContext.canvas.nativeCanvas,
-                                cx = step * (i + 0.5f),
-                                cy = size.height * 0.52f,
-                                scale = s,
-                                color = 0xFF00F0FF.toInt()
-                            )
+                            if (isClassic) {
+                                sprites.drawClassicMiniCannonIcon(
+                                    canvas = drawContext.canvas.nativeCanvas,
+                                    cx = step * (i + 0.5f),
+                                    cy = size.height * 0.52f,
+                                    scale = s,
+                                    color = 0xFF33FF55.toInt()
+                                )
+                            } else {
+                                sprites.drawMiniShipIcon(
+                                    canvas = drawContext.canvas.nativeCanvas,
+                                    cx = step * (i + 0.5f),
+                                    cy = size.height * 0.52f,
+                                    scale = s,
+                                    color = primaryAccent.toArgbCompat()
+                                )
+                            }
                         }
                     }
                 }
-                PauseChip(colors = colors, onClick = onPause)
+                PauseChip(accentColor = primaryAccent, onClick = onPause)
             }
         }
 
@@ -577,6 +625,7 @@ private fun FlexTabletopLayout(
         Spacer(modifier = Modifier.height(hingeHeightDp))
 
         // Lower half below hinge: Swapped Thumb Arcade Deck (Left: DASH/EMP, Right: Slide Rail)
+        val isClassic = hud.mode == GameMode.CLASSIC_1978
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -591,25 +640,27 @@ private fun FlexTabletopLayout(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularDashButton(
-                        cooldownFraction = hud.dashCooldownFraction,
-                        accentColor = Color(0xFF00F0FF),
-                        onTrigger = { onDash(lastSign) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
-                    CircularEmpButton(
-                        charge = hud.empCharge,
-                        accentColor = Color(0xFFFF3DF0),
-                        onTrigger = onEmp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    )
+                    if (!isClassic) {
+                        CircularDashButton(
+                            cooldownFraction = hud.dashCooldownFraction,
+                            accentColor = colors.primary,
+                            onTrigger = { onDash(lastSign) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        CircularEmpButton(
+                            charge = hud.empCharge,
+                            accentColor = colors.secondary,
+                            onTrigger = onEmp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
                     if (!profile.autoFireEnabled) {
                         CircularFireButton(
-                            accentColor = Color(0xFF2BFF88),
+                            accentColor = if (isClassic) colors.primary else Color(0xFF2BFF88),
                             onFireHeld = onFireHeld,
                             modifier = Modifier
                                 .weight(1f)
@@ -621,7 +672,7 @@ private fun FlexTabletopLayout(
 
             val railBlock: @Composable (Modifier) -> Unit = { mod ->
                 ThumbTrackPad(
-                    accentColor = Color(0xFF00F0FF),
+                    accentColor = colors.primary,
                     panelColor = colors.panel,
                     label = "THRUST RAIL",
                     onDragDelta = { d ->
@@ -634,15 +685,15 @@ private fun FlexTabletopLayout(
 
             if (moveOnLeft) {
                 railBlock(Modifier.weight(0.42f).fillMaxHeight())
-            } else {
+            } else if (!isClassic || !profile.autoFireEnabled) {
                 actionsBlock(Modifier.weight(0.34f).fillMaxHeight())
             }
 
             NeonPanel(
-                borderColor = Color(0xFF00F0FF),
+                borderColor = colors.primary,
                 panelColor = colors.panel,
                 modifier = Modifier
-                    .weight(0.24f)
+                    .weight(if (isClassic && profile.autoFireEnabled) 0.36f else 0.24f)
                     .fillMaxHeight()
             ) {
                 Column(
@@ -653,8 +704,9 @@ private fun FlexTabletopLayout(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "LVL ${hud.sector} • W${hud.waveInSector}/${hud.wavesPerLevel}",
-                        color = Color(0xFF00F0FF),
+                        text = if (isClassic) "CLASSIC • W${hud.totalWave}"
+                        else "LVL ${hud.sector} • W${hud.waveInSector}/${hud.wavesPerLevel}",
+                        color = colors.primary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace
@@ -667,7 +719,7 @@ private fun FlexTabletopLayout(
                         fontFamily = FontFamily.Monospace
                     )
                     Text(
-                        text = "${hud.runStarCores} CORES",
+                        text = if (isClassic) "HI ${hud.bestScore}" else "${hud.runStarCores} CORES",
                         color = Color(0xFFFFE066),
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace
@@ -675,9 +727,9 @@ private fun FlexTabletopLayout(
                 }
             }
 
-            if (moveOnLeft) {
+            if (moveOnLeft && (!isClassic || !profile.autoFireEnabled)) {
                 actionsBlock(Modifier.weight(0.34f).fillMaxHeight())
-            } else {
+            } else if (!moveOnLeft) {
                 railBlock(Modifier.weight(0.42f).fillMaxHeight())
             }
         }
@@ -977,13 +1029,13 @@ private fun ThumbTrackPad(
 }
 
 @Composable
-private fun PauseChip(colors: VoidColors, onClick: () -> Unit) {
+private fun PauseChip(accentColor: Color, onClick: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
             .clip(shape)
-            .background(Color(0xFF00F0FF).copy(alpha = 0.16f), shape)
-            .border(1.dp, Color(0xFF00F0FF).copy(alpha = 0.65f), shape)
+            .background(accentColor.copy(alpha = 0.16f), shape)
+            .border(1.dp, accentColor.copy(alpha = 0.65f), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 5.dp)
     ) {
@@ -995,4 +1047,12 @@ private fun PauseChip(colors: VoidColors, onClick: () -> Unit) {
             fontFamily = FontFamily.Monospace
         )
     }
+}
+
+private fun Color.toArgbCompat(): Int {
+    val a = (alpha * 255f).toInt().coerceIn(0, 255)
+    val r = (red * 255f).toInt().coerceIn(0, 255)
+    val g = (green * 255f).toInt().coerceIn(0, 255)
+    val b = (blue * 255f).toInt().coerceIn(0, 255)
+    return android.graphics.Color.argb(a, r, g, b)
 }

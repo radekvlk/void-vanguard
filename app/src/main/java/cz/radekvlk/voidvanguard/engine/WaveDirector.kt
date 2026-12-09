@@ -95,6 +95,9 @@ object WaveDirector {
         difficulty: DifficultyLevel = DifficultyLevel.NORMAL,
         nextId: () -> Int
     ): WaveSpawn {
+        if (mode == GameMode.CLASSIC_1978) {
+            return buildClassicWave(totalWaveNumber, difficulty, nextId)
+        }
         val sector = sectorFor(sectorNumber)
         val endlessCycle = if (mode == GameMode.ENDLESS) ((totalWaveNumber - 1) / (5 * WAVES_PER_LEVEL)) else 0
         val speedScale = (1f + (waveInSector - 1) * 0.11f + endlessCycle * 0.16f) * difficulty.enemySpeedMult
@@ -162,6 +165,67 @@ object WaveDirector {
             marchSpeed = sector.baseMarchSpeed * speedScale,
             enemyFireInterval = sector.baseFireInterval * fireScale,
             diveInterval = (sector.baseDiveInterval * fireScale).coerceAtLeast(1.4f)
+        )
+    }
+
+    private fun buildClassicWave(
+        totalWaveNumber: Int,
+        difficulty: DifficultyLevel,
+        nextId: () -> Int
+    ): WaveSpawn {
+        val cols = 11
+        val rows = 5
+        val spacingX = 68f
+        val totalW = spacingX * (cols - 1)
+        val startX = (WorldCoords.WORLD_W - totalW) * 0.5f
+        val rackOffset = ((totalWaveNumber - 1) % 7) * 24f
+        val startY = WorldCoords.FORMATION_START_Y + rackOffset
+        val spacingY = 50f
+
+        val enemies = ArrayList<Enemy>(cols * rows)
+        for (r in 0 until rows) {
+            val type = when (r) {
+                0 -> EnemyType.CLASSIC_SQUID
+                1, 2 -> EnemyType.CLASSIC_CRAB
+                else -> EnemyType.CLASSIC_OCTOPUS
+            }
+            for (c in 0 until cols) {
+                val ex = startX + c * spacingX
+                val ey = startY + r * spacingY
+                enemies += Enemy(
+                    id = nextId(),
+                    type = type,
+                    x = ex,
+                    y = ey,
+                    homeX = ex,
+                    homeY = ey,
+                    hp = 1,
+                    maxHp = 1,
+                    frontShieldHp = 0
+                )
+            }
+        }
+
+        val waveFireScale = (1f - ((totalWaveNumber - 1).coerceAtMost(8)) * 0.04f).coerceAtLeast(0.62f)
+        val enemyFireInterval = (0.95f * difficulty.enemyFireIntervalMult * waveFireScale).coerceAtLeast(0.38f)
+        return WaveSpawn(
+            sector = SectorDefinition(
+                number = 1,
+                name = "SPACE INVADERS 1978",
+                subtitle = "Original 5x11 Arcade Formation",
+                bossName = "",
+                bossArchetype = BossArchetype.CYBER_KRAKEN,
+                baseMarchSpeed = 52f,
+                baseFireInterval = enemyFireInterval,
+                baseDiveInterval = 999f
+            ),
+            waveInSector = totalWaveNumber,
+            totalWave = totalWaveNumber,
+            enemies = enemies,
+            boss = null,
+            marchSpeed = 52f * difficulty.enemySpeedMult,
+            enemyFireInterval = enemyFireInterval,
+            diveInterval = 999f
         )
     }
 

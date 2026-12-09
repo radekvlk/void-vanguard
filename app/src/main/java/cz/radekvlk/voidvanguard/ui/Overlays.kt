@@ -14,9 +14,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -24,18 +28,29 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.radekvlk.voidvanguard.BuildConfig
+import cz.radekvlk.voidvanguard.data.HighScoreEntry
+import cz.radekvlk.voidvanguard.data.LeaderboardLogic
 import cz.radekvlk.voidvanguard.model.ControlLayoutMode
 import cz.radekvlk.voidvanguard.model.DifficultyLevel
+import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.model.HudSnapshot
 import cz.radekvlk.voidvanguard.model.PlayerProfile
@@ -49,6 +64,11 @@ import kotlin.math.roundToInt
 fun GamePhaseOverlay(
     hud: HudSnapshot,
     profile: PlayerProfile,
+    leaderboardEntries: List<HighScoreEntry>,
+    hasSavedHighScore: Boolean,
+    savedHighScoreId: Long?,
+    onSaveHighScore: (String) -> Unit,
+    onOpenLeaderboard: () -> Unit,
     onResume: () -> Unit,
     onNextSector: () -> Unit,
     onRestart: () -> Unit,
@@ -57,6 +77,7 @@ fun GamePhaseOverlay(
     onExitToTitle: () -> Unit
 ) {
     val colors = profile.selectedTheme.toVoidColors()
+    val isClassic = hud.mode == GameMode.CLASSIC_1978
     val title: String
     val subtitle: String
     val accent: Color
@@ -64,7 +85,11 @@ fun GamePhaseOverlay(
     when (hud.phase) {
         GamePhase.PAUSED -> {
             title = "SYSTEM PAUSED"
-            subtitle = "LEVEL ${hud.sector} • WAVE ${hud.waveInSector}/${hud.wavesPerLevel}"
+            subtitle = if (isClassic) {
+                "CLASSIC 1978 • WAVE ${hud.totalWave}"
+            } else {
+                "LEVEL ${hud.sector} • WAVE ${hud.waveInSector}/${hud.wavesPerLevel}"
+            }
             accent = colors.primary
         }
         GamePhase.SECTOR_CLEAR -> {
@@ -78,17 +103,36 @@ fun GamePhaseOverlay(
             accent = colors.shield
         }
         GamePhase.GAME_OVER -> {
-            title = "HULL BREACH"
-            subtitle = "LEVEL ${hud.sector} • WAVE ${hud.waveInSector}"
+            title = if (isClassic) "GAME OVER" else "HULL BREACH"
+            subtitle = if (isClassic) {
+                "CLASSIC 1978 • WAVE ${hud.totalWave}"
+            } else {
+                "LEVEL ${hud.sector} • WAVE ${hud.waveInSector}"
+            }
             accent = colors.danger
         }
         else -> return
     }
 
+    val isEndPhase = hud.phase == GamePhase.GAME_OVER || hud.phase == GamePhase.VICTORY
+    val qualifies = isEndPhase && LeaderboardLogic.qualifies(leaderboardEntries, hud.mode, hud.score)
+    val predictedRank = if (qualifies) LeaderboardLogic.predictedRank(leaderboardEntries, hud.mode, hud.score) else null
+    var pilotInput by remember(hud.phase, hud.score) { mutableStateOf(profile.lastPilotName) }
+    val topModeEntries = remember(leaderboardEntries, hud.mode) {
+        LeaderboardLogic.entriesForMode(leaderboardEntries, hud.mode).take(5)
+    }
+
+    val ensureSavedThen: (() -> Unit) -> Unit = { action ->
+        if (qualifies && !hasSavedHighScore) {
+            onSaveHighScore(pilotInput)
+        }
+        action()
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.78f))
+            .background(Color.Black.copy(alpha = 0.80f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -100,13 +144,15 @@ fun GamePhaseOverlay(
             borderColor = accent,
             panelColor = colors.panel,
             modifier = Modifier
-                .widthIn(max = 460.dp)
-                .fillMaxWidth(0.9f)
-                .padding(16.dp),
+                .widthIn(max = 480.dp)
+                .fillMaxWidth(0.92f)
+                .padding(14.dp),
             borderAlpha = 0.85f
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -124,18 +170,164 @@ fun GamePhaseOverlay(
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace
                 )
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    StatCell("SCORE", "${hud.score}", colors.primary)
-                    StatCell("BEST", "${hud.bestScore}", colors.textPrimary)
-                    StatCell("CORES", "+${hud.runStarCores}", Color(0xFFFFE066))
+                    StatCell("SCORE", hud.score.toString().padStart(5, '0'), colors.primary)
+                    StatCell("HI-SCORE", hud.bestScore.toString().padStart(5, '0'), Color(0xFFFFE066))
+                    if (isClassic) {
+                        StatCell("WAVE", "W${hud.totalWave}", colors.textPrimary)
+                    } else {
+                        StatCell("CORES", "+${hud.runStarCores}", Color(0xFFFFE066))
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
+                if (isEndPhase && qualifies && !hasSavedHighScore) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF0A140E))
+                            .border(1.3.dp, Color(0xFFFFE066).copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = if (predictedRank == 1) "★ NEW #1 HIGH SCORE! ★"
+                            else "NEW TOP 10 RECORD — RANK #$predictedRank",
+                            color = Color(0xFFFFE066),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.Black.copy(alpha = 0.75f))
+                                    .border(1.2.dp, colors.primary.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                if (pilotInput.isEmpty()) {
+                                    Text(
+                                        text = "PILOT (MAX 8)",
+                                        color = colors.textMuted.copy(alpha = 0.6f),
+                                        fontSize = 13.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                                BasicTextField(
+                                    value = pilotInput,
+                                    onValueChange = { raw ->
+                                        pilotInput = raw.uppercase()
+                                            .filter { it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
+                                            .take(8)
+                                    },
+                                    singleLine = true,
+                                    cursorBrush = SolidColor(colors.primary),
+                                    textStyle = TextStyle(
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
+                                    ),
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Characters,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { onSaveHighScore(pilotInput) }
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            NeonActionButton(
+                                label = "SAVE",
+                                accentColor = Color(0xFFFFE066),
+                                onClick = { onSaveHighScore(pilotInput) },
+                                fontSize = 12.sp,
+                                verticalPadding = 10.dp
+                            )
+                        }
+                    }
+                }
+
+                if (isEndPhase && topModeEntries.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .border(1.dp, colors.primary.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "${hud.mode.title} TOP 5",
+                            color = colors.primary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.1.sp
+                        )
+                        topModeEntries.forEachIndexed { idx, entry ->
+                            val isMine = savedHighScoreId != null && entry.id == savedHighScoreId
+                            val rowColor = when {
+                                isMine -> Color(0xFFFFE066)
+                                idx == 0 -> Color(0xFFFFE066)
+                                else -> colors.textPrimary
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (isMine) Color(0xFFFFE066).copy(alpha = 0.14f) else Color.Transparent,
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "#${idx + 1}",
+                                    color = rowColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.width(28.dp)
+                                )
+                                Text(
+                                    text = entry.pilotName,
+                                    color = rowColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isMine) FontWeight.Black else FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = entry.score.toString().padStart(6, '0'),
+                                    color = rowColor,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
 
                 when (hud.phase) {
                     GamePhase.PAUSED -> {
@@ -153,11 +345,41 @@ fun GamePhaseOverlay(
                         NeonActionButton("EXIT TO COMMAND", colors.primary, onExitToTitle, Modifier.fillMaxWidth())
                     }
                     GamePhase.VICTORY, GamePhase.GAME_OVER -> {
-                        NeonActionButton("PLAY AGAIN", colors.primary, onRestart, Modifier.fillMaxWidth())
+                        NeonActionButton(
+                            label = "PLAY AGAIN",
+                            accentColor = colors.primary,
+                            onClick = { ensureSavedThen(onRestart) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
-                        NeonActionButton("HANGAR & UPGRADES", colors.secondary, onOpenHangar, Modifier.fillMaxWidth())
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            NeonActionButton(
+                                label = "HIGH SCORES",
+                                accentColor = Color(0xFFFFE066),
+                                onClick = { ensureSavedThen(onOpenLeaderboard) },
+                                modifier = Modifier.weight(1f),
+                                fontSize = 12.sp
+                            )
+                            if (!isClassic) {
+                                NeonActionButton(
+                                    label = "HANGAR",
+                                    accentColor = colors.secondary,
+                                    onClick = { ensureSavedThen(onOpenHangar) },
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(10.dp))
-                        NeonActionButton("COMMAND DECK", colors.shield, onExitToTitle, Modifier.fillMaxWidth())
+                        NeonActionButton(
+                            label = "COMMAND DECK",
+                            accentColor = colors.shield,
+                            onClick = { ensureSavedThen(onExitToTitle) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                     else -> Unit
                 }

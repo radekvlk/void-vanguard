@@ -43,7 +43,10 @@ enum class EnemyType(
     AEGIS(2, 22f, 220),
     SPLITTER(2, 23f, 240),
     MINI_DRONE(1, 13f, 90),
-    WEAVER(2, 20f, 250)
+    WEAVER(2, 20f, 250),
+    CLASSIC_SQUID(1, 17f, 30),
+    CLASSIC_CRAB(1, 18f, 20),
+    CLASSIC_OCTOPUS(1, 19f, 10)
 }
 
 enum class EnemyState {
@@ -144,8 +147,12 @@ enum class ProjectileKind {
     PLAYER_SPREAD,
     PLAYER_RAILGUN,
     PLAYER_MISSILE,
+    PLAYER_CLASSIC_LASER,
     ENEMY_PLASMA,
     ENEMY_HEAVY,
+    ENEMY_SQUIGGLY,
+    ENEMY_PLUNGER,
+    ENEMY_ROLLING,
     BOSS_ORB
 }
 
@@ -306,4 +313,14 @@ data class FloatingText(
     var life: Float,
     val maxLife: Float,
     val colorArgb: Long
+)
+
+data class PixelExplosion(
+    val x: Float,
+    val y: Float,
+    var life: Float,
+    val maxLife: Float,
+    val colorArgb: Long,
+    val isUfo: Boolean = false,
+    val isPlayer: Boolean = false
 )

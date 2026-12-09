@@ -285,7 +285,7 @@ private fun ChassisAndThemeColumn(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = theme.displayName.split(" ").first(),
+                        text = theme.shortName,
                         color = Color.White,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace

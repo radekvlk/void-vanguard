@@ -33,9 +33,20 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             ?.takeIf { it in unlockedChassis }
             ?: ShipChassis.VANGUARD
 
-        val selectedTheme = prefs.getString(KEY_SELECTED_THEME, VisualTheme.CYBER_CYAN.name)
+        val storedTheme = prefs.getString(KEY_SELECTED_THEME, VisualTheme.CLASSIC_1978.name)
             ?.let { runCatching { VisualTheme.valueOf(it) }.getOrNull() }
-            ?: VisualTheme.CYBER_CYAN
+            ?: VisualTheme.CLASSIC_1978
+
+        val migrated130 = prefs.getBoolean(KEY_CLASSIC_THEME_MIGRATED_130, false)
+        val selectedTheme = if (!migrated130) {
+            prefs.edit()
+                .putString(KEY_SELECTED_THEME, VisualTheme.CLASSIC_1978.name)
+                .putBoolean(KEY_CLASSIC_THEME_MIGRATED_130, true)
+                .apply()
+            VisualTheme.CLASSIC_1978
+        } else {
+            storedTheme
+        }
 
         val layoutMode = prefs.getString(KEY_CONTROL_LAYOUT, ControlLayoutMode.FULL_BLEED.name)
             ?.let { runCatching { ControlLayoutMode.valueOf(it) }.getOrNull() }
@@ -45,11 +56,17 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             ?.let { runCatching { DifficultyLevel.valueOf(it) }.getOrNull() }
             ?: DifficultyLevel.NORMAL
 
+        val lastPilotName = LeaderboardLogic.sanitizePilotName(
+            prefs.getString(KEY_LAST_PILOT_NAME, "ACE") ?: "ACE"
+        )
+
         return PlayerProfile(
             starCores = prefs.getInt(KEY_STAR_CORES, 0).coerceAtLeast(0),
+            classicBestScore = prefs.getInt(KEY_CLASSIC_BEST, 0).coerceAtLeast(0),
             campaignBestScore = prefs.getInt(KEY_CAMPAIGN_BEST, 0).coerceAtLeast(0),
             endlessBestScore = prefs.getInt(KEY_ENDLESS_BEST, 0).coerceAtLeast(0),
             highestUnlockedSector = prefs.getInt(KEY_HIGHEST_SECTOR, 1).coerceIn(1, 5),
+            lastPilotName = lastPilotName,
             selectedChassis = selectedChassis,
             unlockedChassis = unlockedChassis,
             selectedTheme = selectedTheme,
@@ -75,12 +92,15 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
     override fun save(profile: PlayerProfile) {
         prefs.edit()
             .putInt(KEY_STAR_CORES, profile.starCores)
+            .putInt(KEY_CLASSIC_BEST, profile.classicBestScore)
             .putInt(KEY_CAMPAIGN_BEST, profile.campaignBestScore)
             .putInt(KEY_ENDLESS_BEST, profile.endlessBestScore)
             .putInt(KEY_HIGHEST_SECTOR, profile.highestUnlockedSector.coerceIn(1, 5))
+            .putString(KEY_LAST_PILOT_NAME, LeaderboardLogic.sanitizePilotName(profile.lastPilotName))
             .putString(KEY_SELECTED_CHASSIS, profile.selectedChassis.name)
             .putStringSet(KEY_UNLOCKED_CHASSIS, profile.unlockedChassis.map { it.name }.toSet())
             .putString(KEY_SELECTED_THEME, profile.selectedTheme.name)
+            .putBoolean(KEY_CLASSIC_THEME_MIGRATED_130, true)
             .putInt(KEY_UPG_FIRE, profile.upgrades.fireRate)
             .putInt(KEY_UPG_HULL, profile.upgrades.hullPlating)
             .putInt(KEY_UPG_DASH, profile.upgrades.dashCooldown)
@@ -101,12 +121,15 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
     companion object {
         private const val PREFS_NAME = "void_vanguard_profile"
         private const val KEY_STAR_CORES = "star_cores"
+        private const val KEY_CLASSIC_BEST = "classic_best"
         private const val KEY_CAMPAIGN_BEST = "campaign_best"
         private const val KEY_ENDLESS_BEST = "endless_best"
         private const val KEY_HIGHEST_SECTOR = "highest_sector"
+        private const val KEY_LAST_PILOT_NAME = "last_pilot_name"
         private const val KEY_SELECTED_CHASSIS = "selected_chassis"
         private const val KEY_UNLOCKED_CHASSIS = "unlocked_chassis"
         private const val KEY_SELECTED_THEME = "selected_theme"
+        private const val KEY_CLASSIC_THEME_MIGRATED_130 = "classic_theme_migrated_130"
         private const val KEY_UPG_FIRE = "upg_fire"
         private const val KEY_UPG_HULL = "upg_hull"
         private const val KEY_UPG_DASH = "upg_dash"
@@ -163,6 +186,11 @@ object ProfileMutations {
         }
         return profile.copy(
             starCores = profile.starCores + earnedCores,
+            classicBestScore = if (mode == GameMode.CLASSIC_1978) {
+                maxOf(profile.classicBestScore, score)
+            } else {
+                profile.classicBestScore
+            },
             campaignBestScore = if (mode == GameMode.CAMPAIGN) {
                 maxOf(profile.campaignBestScore, score)
             } else {

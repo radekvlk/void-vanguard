@@ -10,9 +10,11 @@ import cz.radekvlk.voidvanguard.engine.BossArchetype
 import cz.radekvlk.voidvanguard.engine.Enemy
 import cz.radekvlk.voidvanguard.engine.EnemyState
 import cz.radekvlk.voidvanguard.engine.EnemyType
+import cz.radekvlk.voidvanguard.engine.PixelExplosion
 import cz.radekvlk.voidvanguard.engine.PowerUp
 import cz.radekvlk.voidvanguard.engine.PowerUpType
 import cz.radekvlk.voidvanguard.engine.Ufo
+import cz.radekvlk.voidvanguard.engine.WorldCoords
 import cz.radekvlk.voidvanguard.model.ShipChassis
 import cz.radekvlk.voidvanguard.model.VisualTheme
 import kotlin.math.cos
@@ -168,29 +170,63 @@ class VectorSprites {
         cy: Float,
         scale: Float,
         marchFrame: Int,
-        theme: VisualTheme
+        theme: VisualTheme,
+        classicStyle: Boolean = false,
+        worldY: Float = enemy.y
     ) {
-        val rowBand = ((enemy.homeY - 140f) / 56f).toInt()
-        val baseColor = when {
-            enemy.hitFlashTimer > 0f -> Color.WHITE
-            enemy.stunnedTimer > 0f -> 0xFF64B5F6.toInt()
-            enemy.type == EnemyType.SCOUT -> if (rowBand % 2 == 0) 0xFF2BFF88.toInt() else 0xFFFFB000.toInt()
-            enemy.type == EnemyType.STRIKER -> if (rowBand == 0) 0xFF00F0FF.toInt() else 0xFFFF3DF0.toInt()
-            enemy.type == EnemyType.AEGIS -> 0xFFFFC83D.toInt()
-            enemy.type == EnemyType.SPLITTER -> 0xFFFF4D6D.toInt()
-            enemy.type == EnemyType.MINI_DRONE -> 0xFFFFE066.toInt()
-            enemy.type == EnemyType.WEAVER -> 0xFFC75BFF.toInt()
-            else -> theme.primaryNeonArgb.toInt()
-        }
-
         val frame = marchFrame % 2
         val matrix = when (enemy.type) {
+            EnemyType.CLASSIC_SQUID -> if (frame == 0) SQUID_0 else SQUID_1
+            EnemyType.CLASSIC_CRAB -> if (frame == 0) CRAB_0 else CRAB_1
+            EnemyType.CLASSIC_OCTOPUS -> if (frame == 0) OCTOPUS_0 else OCTOPUS_1
             EnemyType.SCOUT -> if (frame == 0) OCTOPUS_0 else OCTOPUS_1
             EnemyType.STRIKER -> if (frame == 0) CRAB_0 else CRAB_1
             EnemyType.AEGIS -> if (frame == 0) SQUID_0 else SQUID_1
             EnemyType.SPLITTER -> if (frame == 0) SPLITTER_0 else SPLITTER_1
             EnemyType.MINI_DRONE -> MINI_0
             EnemyType.WEAVER -> if (frame == 0) WEAVER_0 else WEAVER_1
+        }
+
+        if (classicStyle) {
+            val bandColor = when {
+                enemy.hitFlashTimer > 0f -> Color.WHITE
+                worldY >= WorldCoords.BUNKER_Y - 68f -> 0xFF33FF55.toInt()
+                else -> 0xFFF5FFF8.toInt()
+            }
+            val cell = (enemy.type.radius * 0.21f) * scale
+            drawClassicPixelMatrix(
+                canvas = canvas,
+                matrix = matrix,
+                cx = cx,
+                cy = cy,
+                cellPx = cell,
+                color = bandColor,
+                glowAlpha = 46
+            )
+            if (enemy.frontShieldHp > 0) {
+                val shieldColor = 0xFF33FF55.toInt()
+                val r = enemy.type.radius * scale
+                rect.set(cx - r * 1.18f, cy - r * 0.2f, cx + r * 1.18f, cy + r * 1.25f)
+                strokePaint.color = shieldColor
+                strokePaint.strokeWidth = 2.4f * scale
+                canvas.drawArc(rect, 20f, 140f, false, strokePaint)
+            }
+            return
+        }
+
+        val rowBand = ((enemy.homeY - 140f) / 56f).toInt()
+        val baseColor = when {
+            enemy.hitFlashTimer > 0f -> Color.WHITE
+            enemy.stunnedTimer > 0f -> 0xFF64B5F6.toInt()
+            enemy.type == EnemyType.SCOUT || enemy.type == EnemyType.CLASSIC_OCTOPUS ->
+                if (rowBand % 2 == 0) 0xFF2BFF88.toInt() else 0xFFFFB000.toInt()
+            enemy.type == EnemyType.STRIKER || enemy.type == EnemyType.CLASSIC_CRAB ->
+                if (rowBand == 0) 0xFF00F0FF.toInt() else 0xFFFF3DF0.toInt()
+            enemy.type == EnemyType.AEGIS || enemy.type == EnemyType.CLASSIC_SQUID -> 0xFFFFC83D.toInt()
+            enemy.type == EnemyType.SPLITTER -> 0xFFFF4D6D.toInt()
+            enemy.type == EnemyType.MINI_DRONE -> 0xFFFFE066.toInt()
+            enemy.type == EnemyType.WEAVER -> 0xFFC75BFF.toInt()
+            else -> theme.primaryNeonArgb.toInt()
         }
 
         val cell = (enemy.type.radius * 0.21f) * scale
@@ -222,6 +258,164 @@ class VectorSprites {
             strokePaint.color = withAlpha(0xFFC75BFF.toInt(), 220)
             strokePaint.strokeWidth = 2.2f * scale
             canvas.drawCircle(cx, cy, r * (1.3f + 0.25f * sin(enemy.blinkTimer * 22f)), strokePaint)
+        }
+    }
+
+    fun drawClassicCannon(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        scale: Float,
+        color: Int,
+        alpha: Int = 255
+    ) {
+        val cell = 3.8f * scale
+        drawClassicPixelMatrix(
+            canvas = canvas,
+            matrix = CLASSIC_CANNON,
+            cx = cx,
+            cy = cy,
+            cellPx = cell,
+            color = withAlpha(color, alpha),
+            glowAlpha = (alpha * 0.22f).toInt()
+        )
+    }
+
+    fun drawClassicMiniCannonIcon(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        scale: Float,
+        color: Int
+    ) {
+        val cell = 1.65f * scale
+        drawClassicPixelMatrix(
+            canvas = canvas,
+            matrix = CLASSIC_CANNON,
+            cx = cx,
+            cy = cy,
+            cellPx = cell,
+            color = color,
+            glowAlpha = 36
+        )
+    }
+
+    fun drawClassicUfo(
+        canvas: Canvas,
+        ufo: Ufo,
+        cx: Float,
+        cy: Float,
+        scale: Float
+    ) {
+        val color = if (ufo.hitFlash > 0f) Color.WHITE else 0xFFFF2A3C.toInt()
+        drawClassicPixelMatrix(
+            canvas = canvas,
+            matrix = CLASSIC_UFO,
+            cx = cx,
+            cy = cy,
+            cellPx = 3.9f * scale,
+            color = color,
+            glowAlpha = 58
+        )
+    }
+
+    fun drawPixelExplosion(
+        canvas: Canvas,
+        explosion: PixelExplosion,
+        cx: Float,
+        cy: Float,
+        scale: Float,
+        time: Float
+    ) {
+        val matrix = when {
+            explosion.isPlayer -> if (((time * 18f).toInt() % 2) == 0) CLASSIC_PLAYER_EXPLOSION_0 else CLASSIC_PLAYER_EXPLOSION_1
+            else -> CLASSIC_EXPLOSION
+        }
+        val cell = when {
+            explosion.isPlayer -> 3.8f * scale
+            explosion.isUfo -> 4.2f * scale
+            else -> 3.4f * scale
+        }
+        val alpha = ((explosion.life / explosion.maxLife).coerceIn(0.25f, 1f) * 255f).toInt()
+        drawClassicPixelMatrix(
+            canvas = canvas,
+            matrix = matrix,
+            cx = cx,
+            cy = cy,
+            cellPx = cell,
+            color = withAlpha(explosion.colorArgb.toInt(), alpha),
+            glowAlpha = 50
+        )
+    }
+
+    fun drawClassicScoreTableSprite(
+        canvas: Canvas,
+        kind: Int,
+        cx: Float,
+        cy: Float,
+        cellPx: Float,
+        color: Int
+    ) {
+        val matrix = when (kind) {
+            0 -> CLASSIC_UFO
+            1 -> SQUID_0
+            2 -> CRAB_0
+            else -> OCTOPUS_0
+        }
+        drawClassicPixelMatrix(
+            canvas = canvas,
+            matrix = matrix,
+            cx = cx,
+            cy = cy,
+            cellPx = cellPx,
+            color = color,
+            glowAlpha = 45
+        )
+    }
+
+    private fun drawClassicPixelMatrix(
+        canvas: Canvas,
+        matrix: Array<String>,
+        cx: Float,
+        cy: Float,
+        cellPx: Float,
+        color: Int,
+        glowAlpha: Int
+    ) {
+        val rows = matrix.size
+        val cols = matrix[0].length
+        val startX = cx - (cols * cellPx) * 0.5f
+        val startY = cy - (rows * cellPx) * 0.5f
+        val bloomColor = withAlpha(color, glowAlpha)
+        val overlap = cellPx * 0.04f
+
+        for (r in 0 until rows) {
+            val rowStr = matrix[r]
+            for (c in 0 until cols) {
+                if (rowStr[c] == '.') continue
+                val x0 = startX + c * cellPx
+                val y0 = startY + r * cellPx
+
+                if (glowAlpha > 0) {
+                    fillPaint.color = bloomColor
+                    canvas.drawRect(
+                        x0 - cellPx * 0.18f,
+                        y0 - cellPx * 0.18f,
+                        x0 + cellPx * 1.18f,
+                        y0 + cellPx * 1.18f,
+                        fillPaint
+                    )
+                }
+
+                fillPaint.color = color
+                canvas.drawRect(
+                    x0 - overlap,
+                    y0 - overlap,
+                    x0 + cellPx + overlap,
+                    y0 + cellPx + overlap,
+                    fillPaint
+                )
+            }
         }
     }
 
@@ -660,28 +854,8 @@ class VectorSprites {
             return Color.argb(a, Color.red(argb), Color.green(argb), Color.blue(argb))
         }
 
-        // Classic 11x8 / 8x8 / 12x8 pixel-crystal Space Invader silhouettes (2 march frames)
-        private val OCTOPUS_0 = arrayOf(
-            "..#.....#..",
-            "...#...#...",
-            "..#######..",
-            ".##E###E##.",
-            "###########",
-            "#.#######.#",
-            "#.#.....#.#",
-            "...##.##..."
-        )
-        private val OCTOPUS_1 = arrayOf(
-            "..#.....#..",
-            "#..#...#..#",
-            "#.#######.#",
-            "###E###E###",
-            "###########",
-            ".#########.",
-            "..#.....#..",
-            ".#.......#."
-        )
-        private val CRAB_0 = arrayOf(
+        // Authentic 1978 Space Invaders pixel matrices (Squid 8x8, Crab 11x8, Octopus 12x8)
+        private val SQUID_0 = arrayOf(
             "...##...",
             "..####..",
             ".######.",
@@ -691,7 +865,7 @@ class VectorSprites {
             ".#.##.#.",
             "#.#..#.#"
         )
-        private val CRAB_1 = arrayOf(
+        private val SQUID_1 = arrayOf(
             "...##...",
             "..####..",
             ".######.",
@@ -701,7 +875,27 @@ class VectorSprites {
             "#......#",
             ".#....#."
         )
-        private val SQUID_0 = arrayOf(
+        private val CRAB_0 = arrayOf(
+            "..#.....#..",
+            "...#...#...",
+            "..#######..",
+            ".##E###E##.",
+            "###########",
+            "#.#######.#",
+            "#.#.....#.#",
+            "...##.##..."
+        )
+        private val CRAB_1 = arrayOf(
+            "..#.....#..",
+            "#..#...#..#",
+            "#.#######.#",
+            "###E###E###",
+            "###########",
+            ".#########.",
+            "..#.....#..",
+            ".#.......#."
+        )
+        private val OCTOPUS_0 = arrayOf(
             "....####....",
             ".##########.",
             "############",
@@ -711,7 +905,7 @@ class VectorSprites {
             "..##.##.##..",
             "##........##"
         )
-        private val SQUID_1 = arrayOf(
+        private val OCTOPUS_1 = arrayOf(
             "....####....",
             ".##########.",
             "############",
@@ -720,6 +914,55 @@ class VectorSprites {
             "..###..###..",
             ".##..##..##.",
             "..##....##.."
+        )
+        private val CLASSIC_CANNON = arrayOf(
+            "......#......",
+            ".....###.....",
+            ".....###.....",
+            ".###########.",
+            "#############",
+            "#############",
+            "#############",
+            "#############"
+        )
+        private val CLASSIC_UFO = arrayOf(
+            ".....######.....",
+            "...##########...",
+            "..############..",
+            ".##.##.##.##.##.",
+            "################",
+            "..###..##..###..",
+            "...#........#..."
+        )
+        private val CLASSIC_EXPLOSION = arrayOf(
+            "....#...#....",
+            ".#...#.#...#.",
+            "..#.......#..",
+            "...#.....#...",
+            "##.........##",
+            "...#.....#...",
+            "..#..#.#..#..",
+            ".#..#...#..#."
+        )
+        private val CLASSIC_PLAYER_EXPLOSION_0 = arrayOf(
+            ".#....#...#....",
+            "...#....#...#..",
+            ".#..##.###.#...",
+            "..###########..",
+            "####.#####.####",
+            ".#############.",
+            "..###..#..###..",
+            "#...#.....#...#"
+        )
+        private val CLASSIC_PLAYER_EXPLOSION_1 = arrayOf(
+            "#...#....#....#",
+            "..#...#....#...",
+            "...#.###.##..#.",
+            ".#############.",
+            "..####.###.###.",
+            "###.#######.###",
+            ".#..##...##..#.",
+            "..#....#....#.."
         )
         private val SPLITTER_0 = arrayOf(
             "..###..###..",

@@ -55,12 +55,14 @@ data class UpgradeLevels(
 
 data class PlayerProfile(
     val starCores: Int = 0,
+    val classicBestScore: Int = 0,
     val campaignBestScore: Int = 0,
     val endlessBestScore: Int = 0,
     val highestUnlockedSector: Int = 1,
+    val lastPilotName: String = "ACE",
     val selectedChassis: ShipChassis = ShipChassis.VANGUARD,
     val unlockedChassis: Set<ShipChassis> = setOf(ShipChassis.VANGUARD),
-    val selectedTheme: VisualTheme = VisualTheme.CYBER_CYAN,
+    val selectedTheme: VisualTheme = VisualTheme.CLASSIC_1978,
     val upgrades: UpgradeLevels = UpgradeLevels(),
     val difficulty: DifficultyLevel = DifficultyLevel.NORMAL,
     val autoFireEnabled: Boolean = true,
@@ -83,7 +85,8 @@ enum class GamePhase {
 
 data class HudSnapshot(
     val phase: GamePhase = GamePhase.TITLE,
-    val mode: GameMode = GameMode.CAMPAIGN,
+    val mode: GameMode = GameMode.CLASSIC_1978,
+    val difficulty: DifficultyLevel = DifficultyLevel.NORMAL,
     val sector: Int = 1,
     val sectorName: String = "NEON PERIMETER",
     val waveInSector: Int = 1,
