@@ -7,10 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -18,9 +20,16 @@ import androidx.core.view.WindowInsetsControllerCompat
 import cz.radekvlk.voidvanguard.audio.SynthAudioEngine
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
 import cz.radekvlk.voidvanguard.data.LeaderboardLogic
+import cz.radekvlk.voidvanguard.data.OnlineLeaderboardClient
+import cz.radekvlk.voidvanguard.data.OnlineLeaderboardSnapshot
+import cz.radekvlk.voidvanguard.data.OnlineSyncStatus
 import cz.radekvlk.voidvanguard.data.ProfileMutations
 import cz.radekvlk.voidvanguard.data.SharedPreferencesLeaderboardRepository
+import cz.radekvlk.voidvanguard.data.SharedPreferencesOnlineLeaderboardCache
 import cz.radekvlk.voidvanguard.data.SharedPreferencesProfileRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import cz.radekvlk.voidvanguard.engine.GameEngine
 import cz.radekvlk.voidvanguard.haptics.HapticController
 import cz.radekvlk.voidvanguard.model.GameMode
@@ -45,6 +54,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var profileRepo: SharedPreferencesProfileRepository
     private lateinit var leaderboardRepo: SharedPreferencesLeaderboardRepository
+    private lateinit var onlineCache: SharedPreferencesOnlineLeaderboardCache
+    private val onlineClient = OnlineLeaderboardClient()
     private lateinit var audioEngine: SynthAudioEngine
     private lateinit var hapticController: HapticController
     private val gameEngine = GameEngine()
@@ -56,6 +67,7 @@ class MainActivity : ComponentActivity() {
 
         profileRepo = SharedPreferencesProfileRepository(this)
         leaderboardRepo = SharedPreferencesLeaderboardRepository(this)
+        onlineCache = SharedPreferencesOnlineLeaderboardCache(this)
         audioEngine = SynthAudioEngine(this)
         hapticController = HapticController(this)
 
@@ -76,6 +88,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             var profile by remember { mutableStateOf(initialProfile) }
             var leaderboardEntries by remember { mutableStateOf(initialLeaderboard) }
+            val playerId = remember { onlineCache.getOrCreatePlayerId() }
+            var onlineSnapshot by remember { mutableStateOf(onlineCache.loadCachedSnapshot()) }
+            var onlineStatus by remember { mutableStateOf(OnlineSyncStatus.IDLE) }
+            var lastOnlineRank by remember { mutableStateOf<Int?>(null) }
             var screen by remember { mutableStateOf(AppScreen.TITLE) }
             var leaderboardInitialMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
             var hasSavedHighScore by remember { mutableStateOf(false) }
@@ -86,6 +102,7 @@ class MainActivity : ComponentActivity() {
             var lastStartSector by remember { mutableIntStateOf(1) }
 
             val foldInfo = rememberFoldLayoutInfo(this)
+            val coroutineScope = rememberCoroutineScope()
 
             val updateProfile: (cz.radekvlk.voidvanguard.model.PlayerProfile) -> Unit = { updated ->
                 profile = updated
@@ -95,20 +112,104 @@ class MainActivity : ComponentActivity() {
                 gameEngine.updateProfile(updated)
             }
 
+            val refreshOnlineLeaderboard: () -> Unit = {
+                coroutineScope.launch {
+                    onlineStatus = OnlineSyncStatus.SYNCING
+                    val result = withContext(Dispatchers.IO) {
+                        val pending = onlineCache.loadPendingSubmissions()
+                        var latestSnap: OnlineLeaderboardSnapshot? = null
+                        for (item in pending) {
+                            val res = onlineClient.submitScore(playerId, item)
+                            if (res.isSuccess) {
+                                onlineCache.removePendingSubmission(item.mode, item.score)
+                                latestSnap = res.getOrNull()?.snapshot
+                            }
+                        }
+                        val fetched = onlineClient.fetchAllScores()
+                        if (fetched.isSuccess) {
+                            fetched
+                        } else {
+                            latestSnap?.let { Result.success(it) } ?: fetched
+                        }
+                    }
+                    result.onSuccess { snap ->
+                        onlineSnapshot = snap
+                        onlineCache.saveCachedSnapshot(snap)
+                        onlineStatus = OnlineSyncStatus.ONLINE
+                    }.onFailure {
+                        onlineStatus = OnlineSyncStatus.OFFLINE
+                    }
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                refreshOnlineLeaderboard()
+            }
+
+            val submitEntryOnline: (HighScoreEntry) -> Unit = { entry ->
+                onlineCache.enqueuePendingSubmission(entry)
+                coroutineScope.launch {
+                    onlineStatus = OnlineSyncStatus.SYNCING
+                    val res = withContext(Dispatchers.IO) {
+                        onlineClient.submitScore(playerId, entry)
+                    }
+                    res.onSuccess { submitResult ->
+                        onlineCache.removePendingSubmission(entry.mode, entry.score)
+                        onlineSnapshot = submitResult.snapshot
+                        onlineCache.saveCachedSnapshot(submitResult.snapshot)
+                        lastOnlineRank = submitResult.rank
+                        onlineStatus = OnlineSyncStatus.ONLINE
+                    }.onFailure {
+                        onlineStatus = OnlineSyncStatus.OFFLINE
+                    }
+                }
+            }
+
+            val updatePilotNickname: (String) -> Unit = { rawName ->
+                val sanitized = LeaderboardLogic.sanitizePilotName(rawName)
+                updateProfile(profile.copy(lastPilotName = sanitized, hasCustomPilotName = true))
+                coroutineScope.launch {
+                    onlineStatus = OnlineSyncStatus.SYNCING
+                    val res = withContext(Dispatchers.IO) {
+                        val renamedRes = onlineClient.renamePilot(playerId, sanitized)
+                        var snap = renamedRes.getOrNull()
+                        if (snap != null) {
+                            for (mode in GameMode.entries) {
+                                val bestLocal = LeaderboardLogic.entriesForMode(leaderboardEntries, mode).firstOrNull()
+                                val existingOnline = snap!!.entriesFor(mode).firstOrNull { it.playerId == playerId }
+                                if (bestLocal != null && (existingOnline == null || bestLocal.score > existingOnline.score)) {
+                                    val synced = onlineClient.submitScore(playerId, bestLocal.copy(pilotName = sanitized))
+                                    if (synced.isSuccess) {
+                                        snap = synced.getOrNull()?.snapshot ?: snap
+                                    }
+                                }
+                            }
+                        }
+                        if (snap != null) Result.success(snap!!) else renamedRes
+                    }
+                    res.onSuccess { snap ->
+                        onlineSnapshot = snap
+                        onlineCache.saveCachedSnapshot(snap)
+                        onlineStatus = OnlineSyncStatus.ONLINE
+                    }.onFailure {
+                        onlineStatus = OnlineSyncStatus.OFFLINE
+                    }
+                }
+            }
+
             val launchRun: (GameMode, Int) -> Unit = { mode, sector ->
                 lastMode = mode
                 lastStartSector = sector
                 hasSavedHighScore = false
                 savedHighScoreId = null
+                lastOnlineRank = null
                 audioEngine.stopUfoLoop()
                 gameEngine.startRun(mode, sector, profile)
                 screen = AppScreen.PLAYING
             }
 
             val saveHighScoreForCurrentRun: (String) -> Unit = { rawName ->
-                if (!hasSavedHighScore && gameEngine.score > 0 &&
-                    LeaderboardLogic.qualifies(leaderboardEntries, gameEngine.mode, gameEngine.score)
-                ) {
+                if (!hasSavedHighScore && gameEngine.score > 0) {
                     val sanitized = LeaderboardLogic.sanitizePilotName(rawName)
                     val now = System.currentTimeMillis()
                     val entry = HighScoreEntry(
@@ -122,14 +223,17 @@ class MainActivity : ComponentActivity() {
                         victory = gameEngine.phase == GamePhase.VICTORY,
                         timestampMs = now
                     )
-                    val updatedList = LeaderboardLogic.insertEntry(leaderboardEntries, entry)
-                    leaderboardEntries = updatedList
-                    leaderboardRepo.saveAll(updatedList)
-                    hasSavedHighScore = true
-                    savedHighScoreId = entry.id
-                    if (profile.lastPilotName != sanitized) {
-                        updateProfile(profile.copy(lastPilotName = sanitized))
+                    if (LeaderboardLogic.qualifies(leaderboardEntries, gameEngine.mode, gameEngine.score)) {
+                        val updatedList = LeaderboardLogic.insertEntry(leaderboardEntries, entry)
+                        leaderboardEntries = updatedList
+                        leaderboardRepo.saveAll(updatedList)
+                        savedHighScoreId = entry.id
                     }
+                    hasSavedHighScore = true
+                    if (profile.lastPilotName != sanitized || !profile.hasCustomPilotName) {
+                        updateProfile(profile.copy(lastPilotName = sanitized, hasCustomPilotName = true))
+                    }
+                    submitEntryOnline(entry)
                 }
             }
 
@@ -156,9 +260,14 @@ class MainActivity : ComponentActivity() {
                         TitleScreen(
                             profile = profile,
                             leaderboardEntries = leaderboardEntries,
+                            onlineEntries = onlineSnapshot.entriesByMode,
+                            currentPlayerId = playerId,
+                            onlineStatus = onlineStatus,
                             foldInfo = foldInfo,
                             onStartGame = launchRun,
                             onSelectDifficulty = { diff -> updateProfile(profile.copy(difficulty = diff)) },
+                            onRefreshOnline = refreshOnlineLeaderboard,
+                            onChangePilotName = updatePilotNickname,
                             onOpenLeaderboard = { activeMode ->
                                 leaderboardInitialMode = activeMode
                                 screen = AppScreen.LEADERBOARD
@@ -179,9 +288,14 @@ class MainActivity : ComponentActivity() {
                     AppScreen.LEADERBOARD -> {
                         LeaderboardScreen(
                             entries = leaderboardEntries,
+                            onlineEntries = onlineSnapshot.entriesByMode,
+                            currentPlayerId = playerId,
+                            onlineStatus = onlineStatus,
                             profile = profile,
                             initialMode = leaderboardInitialMode,
                             foldInfo = foldInfo,
+                            onRefreshOnline = refreshOnlineLeaderboard,
+                            onChangePilotName = updatePilotNickname,
                             onClearMode = { modeToClear ->
                                 val nextList = LeaderboardLogic.clearMode(leaderboardEntries, modeToClear)
                                 leaderboardEntries = nextList
@@ -195,6 +309,10 @@ class MainActivity : ComponentActivity() {
                             engine = gameEngine,
                             profile = profile,
                             leaderboardEntries = leaderboardEntries,
+                            onlineEntries = onlineSnapshot.entriesByMode,
+                            currentPlayerId = playerId,
+                            onlineStatus = onlineStatus,
+                            lastOnlineRank = lastOnlineRank,
                             hasSavedHighScore = hasSavedHighScore,
                             savedHighScoreId = savedHighScoreId,
                             foldInfo = foldInfo,

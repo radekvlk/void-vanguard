@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
 import cz.radekvlk.voidvanguard.data.LeaderboardLogic
+import cz.radekvlk.voidvanguard.data.OnlineScoreEntry
+import cz.radekvlk.voidvanguard.data.OnlineSyncStatus
+import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.FoldLayoutInfo
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.PlayerProfile
@@ -43,97 +46,218 @@ import cz.radekvlk.voidvanguard.ui.theme.NeonActionButton
 import cz.radekvlk.voidvanguard.ui.theme.NeonPanel
 import cz.radekvlk.voidvanguard.ui.theme.toVoidColors
 
+private data class HallOfFameRow(
+    val pilotName: String,
+    val score: Int,
+    val mode: GameMode,
+    val difficulty: DifficultyLevel,
+    val waveReached: Int,
+    val sectorReached: Int,
+    val victory: Boolean,
+    val isMine: Boolean
+)
+
 @Composable
 fun LeaderboardScreen(
     entries: List<HighScoreEntry>,
+    onlineEntries: Map<GameMode, List<OnlineScoreEntry>>,
+    currentPlayerId: String,
+    onlineStatus: OnlineSyncStatus,
     profile: PlayerProfile,
     initialMode: GameMode,
     foldInfo: FoldLayoutInfo,
+    onRefreshOnline: () -> Unit,
+    onChangePilotName: (String) -> Unit,
     onClearMode: (GameMode) -> Unit,
     onBack: () -> Unit
 ) {
     val colors = profile.selectedTheme.toVoidColors()
     var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
-    var confirmClear by remember(selectedMode) { mutableStateOf(false) }
+    var showOnline by remember { mutableStateOf(true) }
+    var confirmClear by remember(selectedMode, showOnline) { mutableStateOf(false) }
+    var showPilotDialog by remember { mutableStateOf(false) }
 
-    val modeEntries = remember(entries, selectedMode) {
-        LeaderboardLogic.entriesForMode(entries, selectedMode)
+    val displayRows = remember(entries, onlineEntries, selectedMode, showOnline, currentPlayerId) {
+        if (showOnline) {
+            onlineEntries[selectedMode].orEmpty().take(25).map { e ->
+                val isMine = e.playerId == currentPlayerId
+                HallOfFameRow(
+                    pilotName = if (isMine) "${e.pilotName} (YOU)" else e.pilotName,
+                    score = e.score,
+                    mode = e.mode,
+                    difficulty = e.difficulty,
+                    waveReached = e.waveReached,
+                    sectorReached = e.sectorReached,
+                    victory = e.victory,
+                    isMine = isMine
+                )
+            }
+        } else {
+            LeaderboardLogic.entriesForMode(entries, selectedMode).map { e ->
+                HallOfFameRow(
+                    pilotName = e.pilotName,
+                    score = e.score,
+                    mode = e.mode,
+                    difficulty = e.difficulty,
+                    waveReached = e.waveReached,
+                    sectorReached = e.sectorReached,
+                    victory = e.victory,
+                    isMine = false
+                )
+            }
+        }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
-            .safeDrawingPadding()
-            .padding(if (foldInfo.isWideScreen) 18.dp else 12.dp)
     ) {
-        // Header bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(if (foldInfo.isWideScreen) 18.dp else 12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                NeonActionButton(
-                    label = "< BACK",
-                    accentColor = colors.primary,
-                    onClick = onBack,
-                    fontSize = 12.sp,
-                    verticalPadding = 8.dp
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = "HIGH SCORES",
-                        color = Color(0xFFFFE066),
-                        fontSize = if (foldInfo.isWideScreen) 21.sp else 17.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.6.sp
+            // Header bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NeonActionButton(
+                        label = "< BACK",
+                        accentColor = colors.primary,
+                        onClick = onBack,
+                        fontSize = 12.sp,
+                        verticalPadding = 8.dp
                     )
-                    Text(
-                        text = "HALL OF FAME • TOP 10 PER MODE",
-                        color = colors.textMuted,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-
-            if (modeEntries.isNotEmpty()) {
-                if (confirmClear) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NeonActionButton(
-                            label = "CANCEL",
-                            accentColor = colors.textMuted,
-                            onClick = { confirmClear = false },
-                            fontSize = 11.sp,
-                            verticalPadding = 7.dp
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "HIGH SCORES",
+                            color = Color(0xFFFFE066),
+                            fontSize = if (foldInfo.isWideScreen) 21.sp else 17.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.6.sp
                         )
+                        Text(
+                            text = if (showOnline) "SHARED ONLINE • TOP 25" else "MY LOCAL • TOP 10 PER MODE",
+                            color = colors.textMuted,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+
+                if (showOnline) {
+                    NeonActionButton(
+                        label = if (onlineStatus == OnlineSyncStatus.SYNCING) "SYNCING..." else "REFRESH",
+                        accentColor = Color(0xFF00F0FF),
+                        onClick = onRefreshOnline,
+                        fontSize = 11.sp,
+                        verticalPadding = 7.dp
+                    )
+                } else if (displayRows.isNotEmpty()) {
+                    if (confirmClear) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NeonActionButton(
+                                label = "CANCEL",
+                                accentColor = colors.textMuted,
+                                onClick = { confirmClear = false },
+                                fontSize = 11.sp,
+                                verticalPadding = 7.dp
+                            )
+                            NeonActionButton(
+                                label = "CONFIRM CLEAR",
+                                accentColor = colors.danger,
+                                onClick = {
+                                    onClearMode(selectedMode)
+                                    confirmClear = false
+                                },
+                                fontSize = 11.sp,
+                                verticalPadding = 7.dp
+                            )
+                        }
+                    } else {
                         NeonActionButton(
-                            label = "CONFIRM CLEAR",
+                            label = "CLEAR",
                             accentColor = colors.danger,
-                            onClick = {
-                                onClearMode(selectedMode)
-                                confirmClear = false
-                            },
+                            onClick = { confirmClear = true },
                             fontSize = 11.sp,
                             verticalPadding = 7.dp
                         )
                     }
-                } else {
-                    NeonActionButton(
-                        label = "CLEAR",
-                        accentColor = colors.danger,
-                        onClick = { confirmClear = true },
-                        fontSize = 11.sp,
-                        verticalPadding = 7.dp
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Scope switcher (ONLINE TOP | MY LOCAL) + Pilot nickname pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF080D14))
+                        .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for ((onlineOption, label) in listOf(true to "ONLINE TOP", false to "MY LOCAL")) {
+                        val active = showOnline == onlineOption
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) Color(0x3300F0FF) else Color.Transparent)
+                                .then(
+                                    if (active) Modifier.border(1.dp, Color(0xFF00F0FF), RoundedCornerShape(50))
+                                    else Modifier
+                                )
+                                .clickable { showOnline = onlineOption }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) Color(0xFF9EFAFF) else colors.textMuted,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x660B151D))
+                        .border(1.dp, Color(0x4400F0FF), RoundedCornerShape(50))
+                        .clickable { showPilotDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "PILOT: ${profile.lastPilotName} ✎",
+                        color = Color(0xFF00F0FF),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
         // 3 Mode Filter Tabs
         Row(
@@ -255,7 +379,12 @@ fun LeaderboardScreen(
                         .background(colors.primary.copy(alpha = 0.3f))
                 )
 
-                if (modeEntries.isEmpty()) {
+                if (displayRows.isEmpty()) {
+                    val emptyTitle = when {
+                        showOnline && onlineStatus == OnlineSyncStatus.SYNCING -> "SYNCING SHARED BOARD..."
+                        showOnline && onlineStatus == OnlineSyncStatus.OFFLINE -> "OFFLINE — TAP REFRESH"
+                        else -> "NO RECORDS YET"
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -264,12 +393,13 @@ fun LeaderboardScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "NO RECORDS YET",
+                                text = emptyTitle,
                                 color = Color(0xFFFFE066),
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
-                                letterSpacing = 1.5.sp
+                                letterSpacing = 1.5.sp,
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
@@ -299,19 +429,26 @@ fun LeaderboardScreen(
                             .padding(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        modeEntries.forEachIndexed { index, entry ->
+                        displayRows.forEachIndexed { index, entry ->
                             val rank = index + 1
-                            val rowColor = when (rank) {
-                                1 -> Color(0xFFFFD65A)
-                                2 -> Color(0xFFD8EEFF)
-                                3 -> Color(0xFFFFAB5E)
+                            val rowColor = when {
+                                entry.isMine -> Color(0xFF00F0FF)
+                                rank == 1 -> Color(0xFFFFD65A)
+                                rank == 2 -> Color(0xFFD8EEFF)
+                                rank == 3 -> Color(0xFFFFAB5E)
                                 else -> colors.textPrimary
                             }
-                            val bgColor = when (rank) {
-                                1 -> Color(0x22FFD65A)
-                                2 -> Color(0x14D8EEFF)
-                                3 -> Color(0x14FFAB5E)
+                            val bgColor = when {
+                                entry.isMine -> Color(0x2200F0FF)
+                                rank == 1 -> Color(0x22FFD65A)
+                                rank == 2 -> Color(0x14D8EEFF)
+                                rank == 3 -> Color(0x14FFAB5E)
                                 else -> Color(0x142A4842)
+                            }
+                            val borderStrokeColor = when {
+                                entry.isMine -> Color(0xAA00F0FF)
+                                rank == 1 -> Color(0x99FFD65A)
+                                else -> colors.primary.copy(alpha = 0.18f)
                             }
                             val waveText = when {
                                 entry.victory -> "CLEAR"
@@ -330,11 +467,7 @@ fun LeaderboardScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(bgColor)
                                     .border(
-                                        BorderStroke(
-                                            1.dp,
-                                            if (rank == 1) Color(0x99FFD65A)
-                                            else colors.primary.copy(alpha = 0.18f)
-                                        ),
+                                        BorderStroke(1.dp, borderStrokeColor),
                                         RoundedCornerShape(10.dp)
                                     )
                                     .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -392,7 +525,7 @@ fun LeaderboardScreen(
                     }
 
                     // Footer summary
-                    val topEntry = modeEntries.first()
+                    val topEntry = displayRows.first()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -407,7 +540,7 @@ fun LeaderboardScreen(
                             fontFamily = FontFamily.Monospace
                         )
                         Text(
-                            text = "${modeEntries.size} / ${LeaderboardLogic.MAX_ENTRIES_PER_MODE}",
+                            text = if (showOnline) "${displayRows.size} PILOTS" else "${displayRows.size} / ${LeaderboardLogic.MAX_ENTRIES_PER_MODE}",
                             color = colors.textMuted,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace
@@ -415,6 +548,19 @@ fun LeaderboardScreen(
                     }
                 }
             }
+        }
+    }
+
+        if (showPilotDialog) {
+            PilotNicknameDialog(
+                currentName = profile.lastPilotName,
+                colors = colors,
+                onSave = { newName ->
+                    onChangePilotName(newName)
+                    showPilotDialog = false
+                },
+                onDismiss = { showPilotDialog = false }
+            )
         }
     }
 }

@@ -60,6 +60,7 @@ data class PlayerProfile(
     val endlessBestScore: Int = 0,
     val highestUnlockedSector: Int = 1,
     val lastPilotName: String = "ACE",
+    val hasCustomPilotName: Boolean = false,
     val selectedChassis: ShipChassis = ShipChassis.VANGUARD,
     val unlockedChassis: Set<ShipChassis> = setOf(ShipChassis.VANGUARD),
     val selectedTheme: VisualTheme = VisualTheme.CLASSIC_1978,

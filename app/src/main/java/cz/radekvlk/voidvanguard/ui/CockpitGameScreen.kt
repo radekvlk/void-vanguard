@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import cz.radekvlk.voidvanguard.audio.SynthAudioEngine
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
+import cz.radekvlk.voidvanguard.data.OnlineScoreEntry
+import cz.radekvlk.voidvanguard.data.OnlineSyncStatus
 import cz.radekvlk.voidvanguard.engine.GameEngine
 import cz.radekvlk.voidvanguard.haptics.HapticController
 import cz.radekvlk.voidvanguard.model.FoldLayoutInfo
@@ -74,6 +76,10 @@ fun CockpitGameScreen(
     engine: GameEngine,
     profile: PlayerProfile,
     leaderboardEntries: List<HighScoreEntry>,
+    onlineEntries: Map<GameMode, List<OnlineScoreEntry>>,
+    currentPlayerId: String,
+    onlineStatus: OnlineSyncStatus,
+    lastOnlineRank: Int?,
     hasSavedHighScore: Boolean,
     savedHighScoreId: Long?,
     foldInfo: FoldLayoutInfo,
@@ -199,6 +205,10 @@ fun CockpitGameScreen(
                 hud = hud,
                 profile = profile,
                 leaderboardEntries = leaderboardEntries,
+                onlineEntries = onlineEntries,
+                currentPlayerId = currentPlayerId,
+                onlineStatus = onlineStatus,
+                lastOnlineRank = lastOnlineRank,
                 hasSavedHighScore = hasSavedHighScore,
                 savedHighScoreId = savedHighScoreId,
                 onSaveHighScore = onSaveHighScore,

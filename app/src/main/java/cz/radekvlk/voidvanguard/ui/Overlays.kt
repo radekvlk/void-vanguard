@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import cz.radekvlk.voidvanguard.BuildConfig
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
 import cz.radekvlk.voidvanguard.data.LeaderboardLogic
+import cz.radekvlk.voidvanguard.data.OnlineScoreEntry
+import cz.radekvlk.voidvanguard.data.OnlineSyncStatus
 import cz.radekvlk.voidvanguard.model.ControlLayoutMode
 import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.GameMode
@@ -65,6 +67,10 @@ fun GamePhaseOverlay(
     hud: HudSnapshot,
     profile: PlayerProfile,
     leaderboardEntries: List<HighScoreEntry>,
+    onlineEntries: Map<GameMode, List<OnlineScoreEntry>>,
+    currentPlayerId: String,
+    onlineStatus: OnlineSyncStatus,
+    lastOnlineRank: Int?,
     hasSavedHighScore: Boolean,
     savedHighScoreId: Long?,
     onSaveHighScore: (String) -> Unit,
@@ -115,15 +121,19 @@ fun GamePhaseOverlay(
     }
 
     val isEndPhase = hud.phase == GamePhase.GAME_OVER || hud.phase == GamePhase.VICTORY
-    val qualifies = isEndPhase && LeaderboardLogic.qualifies(leaderboardEntries, hud.mode, hud.score)
-    val predictedRank = if (qualifies) LeaderboardLogic.predictedRank(leaderboardEntries, hud.mode, hud.score) else null
+    val qualifiesLocal = isEndPhase && LeaderboardLogic.qualifies(leaderboardEntries, hud.mode, hud.score)
+    val canSaveScore = isEndPhase && hud.score > 0
+    val predictedRank = if (qualifiesLocal) LeaderboardLogic.predictedRank(leaderboardEntries, hud.mode, hud.score) else null
     var pilotInput by remember(hud.phase, hud.score) { mutableStateOf(profile.lastPilotName) }
-    val topModeEntries = remember(leaderboardEntries, hud.mode) {
+    val topOnlineEntries = remember(onlineEntries, hud.mode) {
+        onlineEntries[hud.mode].orEmpty().take(5)
+    }
+    val topLocalEntries = remember(leaderboardEntries, hud.mode) {
         LeaderboardLogic.entriesForMode(leaderboardEntries, hud.mode).take(5)
     }
 
     val ensureSavedThen: (() -> Unit) -> Unit = { action ->
-        if (qualifies && !hasSavedHighScore) {
+        if (canSaveScore && !hasSavedHighScore) {
             onSaveHighScore(pilotInput)
         }
         action()
@@ -185,7 +195,7 @@ fun GamePhaseOverlay(
                     }
                 }
 
-                if (isEndPhase && qualifies && !hasSavedHighScore) {
+                if (canSaveScore && !hasSavedHighScore) {
                     Spacer(modifier = Modifier.height(14.dp))
                     Column(
                         modifier = Modifier
@@ -197,8 +207,11 @@ fun GamePhaseOverlay(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = if (predictedRank == 1) "★ NEW #1 HIGH SCORE! ★"
-                            else "NEW TOP 10 RECORD — RANK #$predictedRank",
+                            text = when {
+                                predictedRank == 1 -> "★ NEW #1 HIGH SCORE! ★"
+                                predictedRank != null -> "TOP 10 RECORD #$predictedRank • SYNC ONLINE"
+                                else -> "SUBMIT SCORE TO SHARED BOARD"
+                            },
                             color = Color(0xFFFFE066),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
@@ -261,10 +274,32 @@ fun GamePhaseOverlay(
                             )
                         }
                     }
+                } else if (canSaveScore && hasSavedHighScore) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val syncMsg = when {
+                        onlineStatus == OnlineSyncStatus.SYNCING -> "SYNCING SCORE ONLINE..."
+                        lastOnlineRank != null -> "★ SHARED ONLINE RANK #$lastOnlineRank"
+                        onlineStatus == OnlineSyncStatus.OFFLINE -> "SAVED LOCALLY • WILL SYNC ONLINE"
+                        else -> "SCORE SAVED & SYNCED"
+                    }
+                    val syncColor = when {
+                        lastOnlineRank != null -> Color(0xFFFFE066)
+                        onlineStatus == OnlineSyncStatus.OFFLINE -> colors.secondary
+                        else -> colors.primary
+                    }
+                    Text(
+                        text = syncMsg,
+                        color = syncColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        textAlign = TextAlign.Center
+                    )
                 }
 
-                if (isEndPhase && topModeEntries.isNotEmpty()) {
+                if (isEndPhase && (topOnlineEntries.isNotEmpty() || topLocalEntries.isNotEmpty())) {
                     Spacer(modifier = Modifier.height(14.dp))
+                    val showingOnline = topOnlineEntries.isNotEmpty()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -275,52 +310,96 @@ fun GamePhaseOverlay(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "${hud.mode.title} TOP 5",
+                            text = if (showingOnline) "SHARED ${hud.mode.title} TOP 5" else "${hud.mode.title} TOP 5",
                             color = colors.primary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 1.1.sp
                         )
-                        topModeEntries.forEachIndexed { idx, entry ->
-                            val isMine = savedHighScoreId != null && entry.id == savedHighScoreId
-                            val rowColor = when {
-                                isMine -> Color(0xFFFFE066)
-                                idx == 0 -> Color(0xFFFFE066)
-                                else -> colors.textPrimary
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        if (isMine) Color(0xFFFFE066).copy(alpha = 0.14f) else Color.Transparent,
-                                        RoundedCornerShape(4.dp)
+                        if (showingOnline) {
+                            topOnlineEntries.forEachIndexed { idx, entry ->
+                                val isMine = entry.playerId == currentPlayerId
+                                val rowColor = when {
+                                    isMine -> Color(0xFF00F0FF)
+                                    idx == 0 -> Color(0xFFFFE066)
+                                    else -> colors.textPrimary
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isMine) Color(0xFF00F0FF).copy(alpha = 0.14f) else Color.Transparent,
+                                            RoundedCornerShape(4.dp)
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (idx == 0) "#1 ★" else "#${idx + 1}",
+                                        color = rowColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.width(36.dp)
                                     )
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (idx == 0) "#1 ★" else "#${idx + 1}",
-                                    color = rowColor,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.width(36.dp)
-                                )
-                                Text(
-                                    text = entry.pilotName,
-                                    color = rowColor,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isMine) FontWeight.Black else FontWeight.SemiBold,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
+                                    Text(
+                                        text = if (isMine) "${entry.pilotName} (YOU)" else entry.pilotName,
+                                        color = rowColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isMine) FontWeight.Black else FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        } else {
+                            topLocalEntries.forEachIndexed { idx, entry ->
+                                val isMine = savedHighScoreId != null && entry.id == savedHighScoreId
+                                val rowColor = when {
+                                    isMine -> Color(0xFFFFE066)
+                                    idx == 0 -> Color(0xFFFFE066)
+                                    else -> colors.textPrimary
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isMine) Color(0xFFFFE066).copy(alpha = 0.14f) else Color.Transparent,
+                                            RoundedCornerShape(4.dp)
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (idx == 0) "#1 ★" else "#${idx + 1}",
+                                        color = rowColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.width(36.dp)
+                                    )
+                                    Text(
+                                        text = entry.pilotName,
+                                        color = rowColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isMine) FontWeight.Black else FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
                             }
                         }
                     }

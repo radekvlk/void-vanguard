@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,8 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.SpanStyle
@@ -42,6 +48,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -50,12 +58,16 @@ import androidx.compose.ui.unit.sp
 import cz.radekvlk.voidvanguard.BuildConfig
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
 import cz.radekvlk.voidvanguard.data.LeaderboardLogic
+import cz.radekvlk.voidvanguard.data.OnlineScoreEntry
+import cz.radekvlk.voidvanguard.data.OnlineSyncStatus
 import cz.radekvlk.voidvanguard.engine.WaveDirector
 import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.FoldLayoutInfo
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.PlayerProfile
 import cz.radekvlk.voidvanguard.render.VectorSprites
+import cz.radekvlk.voidvanguard.ui.theme.NeonActionButton
+import cz.radekvlk.voidvanguard.ui.theme.NeonPanel
 import cz.radekvlk.voidvanguard.ui.theme.VoidColors
 import cz.radekvlk.voidvanguard.ui.theme.toVoidColors
 import kotlinx.coroutines.delay
@@ -64,9 +76,14 @@ import kotlinx.coroutines.delay
 fun TitleScreen(
     profile: PlayerProfile,
     leaderboardEntries: List<HighScoreEntry>,
+    onlineEntries: Map<GameMode, List<OnlineScoreEntry>>,
+    currentPlayerId: String,
+    onlineStatus: OnlineSyncStatus,
     foldInfo: FoldLayoutInfo,
     onStartGame: (GameMode, Int) -> Unit,
     onSelectDifficulty: (DifficultyLevel) -> Unit,
+    onRefreshOnline: () -> Unit,
+    onChangePilotName: (String) -> Unit,
     onOpenLeaderboard: (GameMode) -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -75,6 +92,8 @@ fun TitleScreen(
     val colors = profile.selectedTheme.toVoidColors()
     var selectedMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
     var leaderboardTabMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
+    var leaderboardScopeOnline by remember { mutableStateOf(true) }
+    var showPilotDialog by remember { mutableStateOf(false) }
     var selectedSector by remember(profile.highestUnlockedSector) {
         mutableIntStateOf(profile.highestUnlockedSector.coerceIn(1, 5))
     }
@@ -127,6 +146,7 @@ fun TitleScreen(
                         onOpenHangar = onOpenHangar,
                         onOpenSettings = onOpenSettings,
                         onCheckUpdates = onCheckUpdates,
+                        onOpenPilotDialog = { showPilotDialog = true },
                         modifier = Modifier
                             .weight(0.55f)
                             .fillMaxHeight()
@@ -135,9 +155,15 @@ fun TitleScreen(
 
                     TitleLeaderboardCard(
                         entries = leaderboardEntries,
+                        onlineEntries = onlineEntries,
+                        currentPlayerId = currentPlayerId,
+                        onlineStatus = onlineStatus,
+                        showOnline = leaderboardScopeOnline,
                         activeTab = leaderboardTabMode,
                         colors = colors,
                         isWide = true,
+                        onToggleScope = { leaderboardScopeOnline = it },
+                        onRefreshOnline = onRefreshOnline,
                         onSelectTab = { leaderboardTabMode = it },
                         onOpenFullHallOfFame = { onOpenLeaderboard(leaderboardTabMode) },
                         modifier = Modifier
@@ -169,20 +195,39 @@ fun TitleScreen(
                         onOpenHangar = onOpenHangar,
                         onOpenSettings = onOpenSettings,
                         onCheckUpdates = onCheckUpdates,
+                        onOpenPilotDialog = { showPilotDialog = true },
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     TitleLeaderboardCard(
                         entries = leaderboardEntries,
+                        onlineEntries = onlineEntries,
+                        currentPlayerId = currentPlayerId,
+                        onlineStatus = onlineStatus,
+                        showOnline = leaderboardScopeOnline,
                         activeTab = leaderboardTabMode,
                         colors = colors,
                         isWide = false,
+                        onToggleScope = { leaderboardScopeOnline = it },
+                        onRefreshOnline = onRefreshOnline,
                         onSelectTab = { leaderboardTabMode = it },
                         onOpenFullHallOfFame = { onOpenLeaderboard(leaderboardTabMode) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
+        }
+
+        if (showPilotDialog) {
+            PilotNicknameDialog(
+                currentName = profile.lastPilotName,
+                colors = colors,
+                onSave = { newName ->
+                    onChangePilotName(newName)
+                    showPilotDialog = false
+                },
+                onDismiss = { showPilotDialog = false }
+            )
         }
     }
 }
@@ -279,6 +324,7 @@ private fun TitleLauncherColumn(
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
     onCheckUpdates: () -> Unit,
+    onOpenPilotDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -542,9 +588,17 @@ private fun TitleLauncherColumn(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // Minimalist Bottom Utility Pills: HANGAR, SETTINGS, v1.4.0
+        UtilityGlassPill(
+            label = "PILOT: ${profile.lastPilotName} ✎",
+            accent = Color(0xFF00F0FF),
+            onClick = onOpenPilotDialog
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Minimalist Bottom Utility Pills: HANGAR, SETTINGS, v1.5.0
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -619,18 +673,59 @@ private fun UtilityGlassPill(
     }
 }
 
+private data class TitleScoreRow(
+    val pilotName: String,
+    val score: Int,
+    val waveTag: String,
+    val isMine: Boolean
+)
+
 @Composable
 private fun TitleLeaderboardCard(
     entries: List<HighScoreEntry>,
+    onlineEntries: Map<GameMode, List<OnlineScoreEntry>>,
+    currentPlayerId: String,
+    onlineStatus: OnlineSyncStatus,
+    showOnline: Boolean,
     activeTab: GameMode,
     colors: VoidColors,
     isWide: Boolean,
+    onToggleScope: (Boolean) -> Unit,
+    onRefreshOnline: () -> Unit,
     onSelectTab: (GameMode) -> Unit,
     onOpenFullHallOfFame: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tabEntries = remember(entries, activeTab) {
-        LeaderboardLogic.entriesForMode(entries, activeTab).take(6)
+    val tabRows = remember(entries, onlineEntries, activeTab, showOnline, currentPlayerId) {
+        if (showOnline) {
+            onlineEntries[activeTab].orEmpty().take(6).map { e ->
+                val tag = when {
+                    e.victory -> "CLR"
+                    e.mode == GameMode.CAMPAIGN -> "L${e.sectorReached}W${e.waveReached}"
+                    else -> "W${e.waveReached}"
+                }
+                TitleScoreRow(
+                    pilotName = if (e.playerId == currentPlayerId) "${e.pilotName} (YOU)" else e.pilotName,
+                    score = e.score,
+                    waveTag = tag,
+                    isMine = e.playerId == currentPlayerId
+                )
+            }
+        } else {
+            LeaderboardLogic.entriesForMode(entries, activeTab).take(6).map { e ->
+                val tag = when {
+                    e.victory -> "CLR"
+                    e.mode == GameMode.CAMPAIGN -> "L${e.sectorReached}W${e.waveReached}"
+                    else -> "W${e.waveReached}"
+                }
+                TitleScoreRow(
+                    pilotName = e.pilotName,
+                    score = e.score,
+                    waveTag = tag,
+                    isMine = false
+                )
+            }
+        }
     }
 
     Column(
@@ -640,28 +735,93 @@ private fun TitleLeaderboardCard(
             .border(1.dp, Color(0x447AA0B8), RoundedCornerShape(18.dp))
             .padding(16.dp)
     ) {
-        // Card Header: Trophy/Star + HIGH SCORES on top, full-width 3-tab switcher below
+        // Card Header: ★ HIGH SCORES on left, ONLINE/LOCAL + refresh on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "★",
-                color = Color(0xFFFFD65A),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black
-            )
-            Text(
-                text = "HIGH SCORES",
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp,
-                maxLines = 1,
-                softWrap = false
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "★",
+                    color = Color(0xFFFFD65A),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Black
+                )
+                Text(
+                    text = "HIGH SCORES",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x66070D12))
+                        .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    for ((isOnlineOption, label) in listOf(true to "ONLINE", false to "LOCAL")) {
+                        val active = showOnline == isOnlineOption
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) Color(0x3300F0FF) else Color.Transparent)
+                                .then(
+                                    if (active) Modifier.border(1.dp, Color(0xFF00F0FF), RoundedCornerShape(50))
+                                    else Modifier
+                                )
+                                .clickable { onToggleScope(isOnlineOption) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) Color(0xFF9EFAFF) else Color(0xFF8AA2B2),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                if (showOnline) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0x66070D12))
+                            .border(1.dp, Color(0x4400F0FF), RoundedCornerShape(50))
+                            .clickable(onClick = onRefreshOnline)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (onlineStatus == OnlineSyncStatus.SYNCING) "…" else "↻",
+                            color = Color(0xFF00F0FF),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -712,7 +872,18 @@ private fun TitleLeaderboardCard(
         Spacer(modifier = Modifier.height(12.dp))
 
         val bodyContent: @Composable () -> Unit = {
-            if (tabEntries.isEmpty()) {
+            if (tabRows.isEmpty()) {
+                val emptyHeadline = when {
+                    showOnline && onlineStatus == OnlineSyncStatus.SYNCING -> "SYNCING SHARED BOARD..."
+                    showOnline && onlineStatus == OnlineSyncStatus.OFFLINE -> "OFFLINE — TAP ↻ TO RETRY"
+                    showOnline -> "NO ONLINE RECORDS YET"
+                    else -> "NO RECORDS YET"
+                }
+                val emptySub = if (showOnline) {
+                    "SET YOUR PILOT NAME & PLAY ${activeTab.title}"
+                } else {
+                    "PLAY ${activeTab.title} TO CLAIM #1"
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -721,15 +892,16 @@ private fun TitleLeaderboardCard(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "NO RECORDS YET",
+                            text = emptyHeadline,
                             color = Color(0xFFFFD65A),
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "PLAY ${activeTab.title} TO CLAIM #1",
+                            text = emptySub,
                             color = Color(0xFF8AA2B2),
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
@@ -748,30 +920,28 @@ private fun TitleLeaderboardCard(
                     },
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    tabEntries.forEachIndexed { index, entry ->
+                    tabRows.forEachIndexed { index, row ->
                         val rank = index + 1
-                        val rankColor = when (rank) {
-                            1 -> Color(0xFFFFD65A)
-                            2 -> Color(0xFFD8EEFF)
-                            3 -> Color(0xFFFFAB5E)
+                        val rankColor = when {
+                            row.isMine -> Color(0xFF00F0FF)
+                            rank == 1 -> Color(0xFFFFD65A)
+                            rank == 2 -> Color(0xFFD8EEFF)
+                            rank == 3 -> Color(0xFFFFAB5E)
                             else -> colors.primary
                         }
-                        val rowBg = when (rank) {
-                            1 -> Color(0x24FFD65A)
-                            2 -> Color(0x16D8EEFF)
-                            3 -> Color(0x16FFAB5E)
+                        val rowBg = when {
+                            row.isMine -> Color(0x2200F0FF)
+                            rank == 1 -> Color(0x24FFD65A)
+                            rank == 2 -> Color(0x16D8EEFF)
+                            rank == 3 -> Color(0x16FFAB5E)
                             else -> Color(0x142A4842)
                         }
-                        val borderColor = when (rank) {
-                            1 -> Color(0x99FFD65A)
-                            2 -> Color(0x44D8EEFF)
-                            3 -> Color(0x44FFAB5E)
+                        val borderColor = when {
+                            row.isMine -> Color(0xAA00F0FF)
+                            rank == 1 -> Color(0x99FFD65A)
+                            rank == 2 -> Color(0x44D8EEFF)
+                            rank == 3 -> Color(0x44FFAB5E)
                             else -> Color(0x2838FF9C)
-                        }
-                        val waveTag = when {
-                            entry.victory -> "CLR"
-                            entry.mode == GameMode.CAMPAIGN -> "L${entry.sectorReached}W${entry.waveReached}"
-                            else -> "W${entry.waveReached}"
                         }
 
                         Row(
@@ -792,8 +962,8 @@ private fun TitleLeaderboardCard(
                                 modifier = Modifier.width(44.dp)
                             )
                             Text(
-                                text = entry.pilotName,
-                                color = if (rank <= 3) rankColor else Color.White,
+                                text = row.pilotName,
+                                color = if (row.isMine || rank <= 3) rankColor else Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
@@ -802,14 +972,14 @@ private fun TitleLeaderboardCard(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = formatDimLeadingZeroScore(entry.score, brightColor = if (rank == 1) Color(0xFFFFE588) else Color.White),
+                                text = formatDimLeadingZeroScore(row.score, brightColor = if (rank == 1) Color(0xFFFFE588) else Color.White),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
                                 modifier = Modifier.padding(end = 12.dp)
                             )
                             Text(
-                                text = waveTag,
+                                text = row.waveTag,
                                 color = if (rank == 1) Color(0xFFFFD65A) else Color(0xFF93AAB8),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -871,6 +1041,127 @@ internal fun formatDimLeadingZeroScore(score: Int, brightColor: Color): androidx
         }
         withStyle(SpanStyle(color = brightColor)) {
             append(significant)
+        }
+    }
+}
+
+@Composable
+internal fun PilotNicknameDialog(
+    currentName: String,
+    colors: VoidColors,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var input by remember(currentName) { mutableStateOf(currentName) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.80f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        NeonPanel(
+            borderColor = Color(0xFF00F0FF),
+            panelColor = colors.panel,
+            modifier = Modifier
+                .widthIn(max = 400.dp)
+                .fillMaxWidth(0.90f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            borderAlpha = 0.85f
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "PILOT CALLSIGN",
+                    color = Color(0xFF00F0FF),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.4.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "VISIBLE ON SHARED ONLINE LEADERBOARD (MAX 8 CHARS)",
+                    color = colors.textMuted,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(1.3.dp, Color(0xFF00F0FF).copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    if (input.isEmpty()) {
+                        Text(
+                            text = "ENTER NICKNAME",
+                            color = colors.textMuted.copy(alpha = 0.6f),
+                            fontSize = 14.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    BasicTextField(
+                        value = input,
+                        onValueChange = { raw ->
+                            input = raw.uppercase()
+                                .filter { it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
+                                .take(8)
+                        },
+                        singleLine = true,
+                        cursorBrush = SolidColor(Color(0xFF00F0FF)),
+                        textStyle = TextStyle(
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.2.sp
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { onSave(input) }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NeonActionButton(
+                        label = "CANCEL",
+                        accentColor = colors.textMuted,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 12.sp
+                    )
+                    NeonActionButton(
+                        label = "SAVE",
+                        accentColor = Color(0xFFFFE066),
+                        onClick = { onSave(input) },
+                        modifier = Modifier.weight(1f),
+                        fontSize = 12.sp
+                    )
+                }
+            }
         }
     }
 }

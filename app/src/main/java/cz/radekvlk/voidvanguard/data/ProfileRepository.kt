@@ -59,6 +59,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
         val lastPilotName = LeaderboardLogic.sanitizePilotName(
             prefs.getString(KEY_LAST_PILOT_NAME, "ACE") ?: "ACE"
         )
+        val hasCustomPilotName = prefs.getBoolean(KEY_HAS_CUSTOM_PILOT_NAME, lastPilotName != "ACE")
 
         return PlayerProfile(
             starCores = prefs.getInt(KEY_STAR_CORES, 0).coerceAtLeast(0),
@@ -67,6 +68,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             endlessBestScore = prefs.getInt(KEY_ENDLESS_BEST, 0).coerceAtLeast(0),
             highestUnlockedSector = prefs.getInt(KEY_HIGHEST_SECTOR, 1).coerceIn(1, 5),
             lastPilotName = lastPilotName,
+            hasCustomPilotName = hasCustomPilotName,
             selectedChassis = selectedChassis,
             unlockedChassis = unlockedChassis,
             selectedTheme = selectedTheme,
@@ -97,6 +99,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             .putInt(KEY_ENDLESS_BEST, profile.endlessBestScore)
             .putInt(KEY_HIGHEST_SECTOR, profile.highestUnlockedSector.coerceIn(1, 5))
             .putString(KEY_LAST_PILOT_NAME, LeaderboardLogic.sanitizePilotName(profile.lastPilotName))
+            .putBoolean(KEY_HAS_CUSTOM_PILOT_NAME, profile.hasCustomPilotName)
             .putString(KEY_SELECTED_CHASSIS, profile.selectedChassis.name)
             .putStringSet(KEY_UNLOCKED_CHASSIS, profile.unlockedChassis.map { it.name }.toSet())
             .putString(KEY_SELECTED_THEME, profile.selectedTheme.name)
@@ -126,6 +129,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
         private const val KEY_ENDLESS_BEST = "endless_best"
         private const val KEY_HIGHEST_SECTOR = "highest_sector"
         private const val KEY_LAST_PILOT_NAME = "last_pilot_name"
+        private const val KEY_HAS_CUSTOM_PILOT_NAME = "has_custom_pilot_name"
         private const val KEY_SELECTED_CHASSIS = "selected_chassis"
         private const val KEY_UNLOCKED_CHASSIS = "unlocked_chassis"
         private const val KEY_SELECTED_THEME = "selected_theme"
