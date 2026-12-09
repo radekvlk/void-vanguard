@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -37,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -717,5 +720,97 @@ internal fun DifficultySelectorRow(
             color = colors.textMuted,
             fontSize = 11.sp
         )
+    }
+}
+
+@Composable
+fun FreezeReportDialog(
+    report: String,
+    profile: PlayerProfile,
+    onDismiss: () -> Unit
+) {
+    val colors = profile.selectedTheme.toVoidColors()
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.86f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        NeonPanel(
+            borderColor = colors.danger,
+            panelColor = colors.panel,
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(0.94f)
+                .padding(16.dp),
+            borderAlpha = 0.9f
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = "FREEZE DIAGNOSTIC CAPTURED",
+                    color = colors.danger,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Black,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.2.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Minule došlo k záseku hlavního vlákna. Zkopíruj tento výpis a pošli ho pro okamžité opravení:",
+                    color = colors.textMuted,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 280.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF060A10))
+                        .border(1.dp, colors.primary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = report,
+                        color = Color(0xFFD6E4F0),
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NeonActionButton(
+                        label = if (copied) "COPIED" else "COPY DIAGNOSTIC",
+                        accentColor = Color(0xFFFFE066),
+                        onClick = {
+                            clipboard.setText(AnnotatedString(report))
+                            copied = true
+                        },
+                        modifier = Modifier.weight(1f),
+                        fontSize = 12.sp
+                    )
+                    NeonActionButton(
+                        label = "CLOSE",
+                        accentColor = colors.primary,
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
     }
 }

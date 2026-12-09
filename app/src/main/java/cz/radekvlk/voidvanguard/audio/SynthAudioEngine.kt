@@ -65,9 +65,14 @@ class SynthAudioEngine(context: Context) {
 
         soundPool.setOnLoadCompleteListener { _, sampleId, status ->
             if (status == 0 && !released.get()) {
-                synchronized(ufoLock) {
-                    if (sampleId == soundIds["ufo_loop"] && ufoWanted && enabled && ufoStreamId == 0) {
-                        ufoStreamId = soundPool.play(sampleId, 0.34f, 0.34f, 2, -1, 1f)
+                runCatching {
+                    audioExecutor.execute {
+                        if (released.get()) return@execute
+                        synchronized(ufoLock) {
+                            if (sampleId == soundIds["ufo_loop"] && ufoWanted && enabled && ufoStreamId == 0) {
+                                ufoStreamId = soundPool.play(sampleId, 0.34f, 0.34f, 2, -1, 1f)
+                            }
+                        }
                     }
                 }
             }

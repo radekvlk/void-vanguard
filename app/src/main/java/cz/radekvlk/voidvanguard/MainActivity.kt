@@ -1,6 +1,5 @@
 package cz.radekvlk.voidvanguard
 
-import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -18,6 +17,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import cz.radekvlk.voidvanguard.audio.SynthAudioEngine
+import cz.radekvlk.voidvanguard.data.FreezeWatchdog
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
 import cz.radekvlk.voidvanguard.data.LeaderboardLogic
 import cz.radekvlk.voidvanguard.data.OnlineLeaderboardClient
@@ -35,6 +35,7 @@ import cz.radekvlk.voidvanguard.haptics.HapticController
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.ui.CockpitGameScreen
+import cz.radekvlk.voidvanguard.ui.FreezeReportDialog
 import cz.radekvlk.voidvanguard.ui.HangarScreen
 import cz.radekvlk.voidvanguard.ui.LeaderboardScreen
 import cz.radekvlk.voidvanguard.ui.OtaUpdateDialog
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private val onlineClient = OnlineLeaderboardClient()
     private lateinit var audioEngine: SynthAudioEngine
     private lateinit var hapticController: HapticController
+    private lateinit var freezeWatchdog: FreezeWatchdog
     private val gameEngine = GameEngine()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +72,7 @@ class MainActivity : ComponentActivity() {
         onlineCache = SharedPreferencesOnlineLeaderboardCache(this)
         audioEngine = SynthAudioEngine(this)
         hapticController = HapticController(this)
+        freezeWatchdog = FreezeWatchdog(this)
 
         val initialProfile = profileRepo.load()
         val loadedEntries = leaderboardRepo.loadAll()
@@ -98,6 +101,11 @@ class MainActivity : ComponentActivity() {
             var savedHighScoreId by remember { mutableStateOf<Long?>(null) }
             var showSettings by remember { mutableStateOf(false) }
             var showUpdateDialog by remember { mutableStateOf(false) }
+            var freezeReportToShow by remember {
+                mutableStateOf(
+                    if (FreezeWatchdog.hasUnreadReport(this)) FreezeWatchdog.loadLastReport(this) else null
+                )
+            }
             var lastMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
             var lastStartSector by remember { mutableIntStateOf(1) }
 
@@ -318,6 +326,7 @@ class MainActivity : ComponentActivity() {
                             foldInfo = foldInfo,
                             audioEngine = audioEngine,
                             hapticController = hapticController,
+                            freezeWatchdog = freezeWatchdog,
                             onUpdateProfile = updateProfile,
                             onRunEnded = { hud ->
                                 if (LeaderboardLogic.isNewTopRecord(leaderboardEntries, hud.mode, hud.score)) {
@@ -377,12 +386,25 @@ class MainActivity : ComponentActivity() {
                         onDismiss = { showUpdateDialog = false }
                     )
                 }
+
+                val pendingReport = freezeReportToShow
+                if (pendingReport != null) {
+                    FreezeReportDialog(
+                        report = pendingReport,
+                        profile = profile,
+                        onDismiss = {
+                            FreezeWatchdog.markRead(this@MainActivity)
+                            freezeReportToShow = null
+                        }
+                    )
+                }
             }
         }
     }
 
     override fun onPause() {
         super.onPause()
+        freezeWatchdog.disarm()
         audioEngine.stopUfoLoop()
         if (gameEngine.phase == GamePhase.PLAYING) {
             gameEngine.setPaused(true)
@@ -390,6 +412,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        freezeWatchdog.release()
         hapticController.release()
         audioEngine.release()
         super.onDestroy()
@@ -402,13 +425,5 @@ class MainActivity : ComponentActivity() {
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val modes = display?.supportedModes
-            val maxRefresh = modes?.maxOfOrNull { it.refreshRate } ?: 120f
-            val params = window.attributes
-            params.preferredRefreshRate = maxRefresh
-            window.attributes = params
-        }
     }
 }

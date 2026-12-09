@@ -284,20 +284,16 @@ class GameRenderer {
             val needsRebake = cache.bitmap == null ||
                 cache.bitmap!!.isRecycled ||
                 cache.version != b.renderVersion ||
-                b.hasActiveScorch ||
                 cache.widthPx != bmpW ||
                 cache.heightPx != bmpH ||
                 cache.color != bunkerColor ||
                 cache.classic != classicStyle
 
             if (needsRebake) {
-                var bmp = cache.bitmap
-                if (bmp == null || bmp.isRecycled || bmp.width != bmpW || bmp.height != bmpH) {
-                    bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                    cache.bitmap = bmp
-                } else {
-                    bmp.eraseColor(Color.TRANSPARENT)
-                }
+                // Allocate a fresh immutable bitmap rather than erasing/mutating an existing one
+                // that HardwareRenderer RenderThread may still be sampling for the prior frame.
+                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                cache.bitmap = bmp
                 val offCanvas = Canvas(bmp)
                 bakeBunkerBitmap(
                     canvas = offCanvas,
@@ -322,6 +318,43 @@ class GameRenderer {
                 b.top * tf.scaleY - margin,
                 bunkerBitmapPaint
             )
+            if (classicStyle && b.hasActiveScorch) {
+                drawBunkerScorchOverlay(canvas, tf, b, bunkerColor)
+            }
+        }
+    }
+
+    private fun drawBunkerScorchOverlay(
+        canvas: Canvas,
+        tf: ArenaTransform,
+        b: cz.radekvlk.voidvanguard.engine.Bunker,
+        bunkerColor: Int
+    ) {
+        val cellW = b.cellSize * tf.scaleX
+        val cellH = b.cellSize * tf.scaleY
+        val originX = b.left * tf.scaleX
+        val originY = b.top * tf.scaleY
+        val padX = cellW * 0.08f
+        val padY = cellH * 0.08f
+        val corner = minOf(cellW, cellH) * 0.16f
+
+        for (r in 0 until b.rows) {
+            for (c in 0 until b.cols) {
+                if (b.cellAt(r, c) <= 0) continue
+                val scorch = b.scorchAt(r, c).coerceIn(0f, 1f)
+                if (scorch <= 0.02f) continue
+                val x0 = originX + c * cellW
+                val y0 = originY + r * cellH
+                if (scorch > 0.08f) {
+                    bunkerPaint.color = VectorSprites.withAlpha(0xFFFFB02E.toInt(), (95 * scorch).toInt())
+                    rect.set(x0 - padX * 2f, y0 - padY * 2f, x0 + cellW + padX * 2f, y0 + cellH + padY * 2f)
+                    canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, bunkerPaint)
+                }
+                val cellColor = blendColors(bunkerColor, 0xFFFFC845.toInt(), scorch * 0.85f)
+                bunkerPaint.color = VectorSprites.withAlpha(cellColor, (225 * scorch).toInt())
+                rect.set(x0 + padX, y0 + padY, x0 + cellW - padX, y0 + cellH - padY)
+                canvas.drawRoundRect(rect, corner, corner, bunkerPaint)
+            }
         }
     }
 
@@ -338,31 +371,22 @@ class GameRenderer {
             val padX = cellW * 0.08f
             val padY = cellH * 0.08f
             val corner = minOf(cellW, cellH) * 0.16f
+            val highlightColor = VectorSprites.withAlpha(
+                blendColors(bunkerColor, Color.WHITE, 0.42f),
+                175
+            )
+            val baseFillColor = VectorSprites.withAlpha(bunkerColor, 225)
             for (r in 0 until b.rows) {
                 for (c in 0 until b.cols) {
                     val hp = b.cellAt(r, c)
                     if (hp <= 0) continue
                     val x0 = margin + c * cellW
                     val y0 = margin + r * cellH
-                    val scorch = b.scorchAt(r, c).coerceIn(0f, 1f)
-                    val cellColor = if (scorch > 0.02f) {
-                        blendColors(bunkerColor, 0xFFFFC845.toInt(), scorch * 0.85f)
-                    } else {
-                        bunkerColor
-                    }
-                    if (scorch > 0.08f) {
-                        bunkerPaint.color = VectorSprites.withAlpha(0xFFFFB02E.toInt(), (95 * scorch).toInt())
-                        rect.set(x0 - padX * 2f, y0 - padY * 2f, x0 + cellW + padX * 2f, y0 + cellH + padY * 2f)
-                        canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, bunkerPaint)
-                    }
-                    bunkerPaint.color = VectorSprites.withAlpha(cellColor, 225)
+                    bunkerPaint.color = baseFillColor
                     rect.set(x0 + padX, y0 + padY, x0 + cellW - padX, y0 + cellH - padY)
                     canvas.drawRoundRect(rect, corner, corner, bunkerPaint)
 
-                    bunkerPaint.color = VectorSprites.withAlpha(
-                        blendColors(cellColor, Color.WHITE, 0.42f),
-                        175
-                    )
+                    bunkerPaint.color = highlightColor
                     canvas.drawRect(
                         x0 + padX * 1.4f,
                         y0 + padY * 1.2f,

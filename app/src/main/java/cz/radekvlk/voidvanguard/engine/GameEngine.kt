@@ -1623,9 +1623,9 @@ class GameEngine(
         if (targetX != null && targetY != null) {
             val desired = atan2(targetY - p.y, targetX - p.x)
             val current = atan2(p.vy, p.vx)
-            var diff = desired - current
-            while (diff > PI) diff -= (2 * PI).toFloat()
-            while (diff < -PI) diff += (2 * PI).toFloat()
+            val rawDiff = desired - current
+            val diff = atan2(sin(rawDiff), cos(rawDiff))
+            if (!diff.isFinite()) return
             val turn = diff.coerceIn(-5.8f * dt, 5.8f * dt)
             val newAngle = current + turn
             val speed = 690f

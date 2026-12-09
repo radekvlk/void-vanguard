@@ -28,9 +28,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +44,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,8 +51,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cz.radekvlk.voidvanguard.audio.SynthAudioEngine
+import cz.radekvlk.voidvanguard.data.FreezeWatchdog
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
 import cz.radekvlk.voidvanguard.data.OnlineScoreEntry
 import cz.radekvlk.voidvanguard.data.OnlineSyncStatus
@@ -64,11 +68,14 @@ import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.model.HudSnapshot
 import cz.radekvlk.voidvanguard.model.PlayerProfile
 import cz.radekvlk.voidvanguard.model.WeaponType
-import cz.radekvlk.voidvanguard.render.GameCanvasView
+import cz.radekvlk.voidvanguard.render.GameArenaCanvas
+import cz.radekvlk.voidvanguard.render.GameInputState
+import cz.radekvlk.voidvanguard.render.GameRenderer
 import cz.radekvlk.voidvanguard.render.VectorSprites
 import cz.radekvlk.voidvanguard.ui.theme.NeonPanel
 import cz.radekvlk.voidvanguard.ui.theme.VoidColors
 import cz.radekvlk.voidvanguard.ui.theme.toVoidColors
+import kotlinx.coroutines.isActive
 import kotlin.math.abs
 
 @Composable
@@ -85,6 +92,7 @@ fun CockpitGameScreen(
     foldInfo: FoldLayoutInfo,
     audioEngine: SynthAudioEngine,
     hapticController: HapticController,
+    freezeWatchdog: FreezeWatchdog,
     onUpdateProfile: (PlayerProfile) -> Unit,
     onRunEnded: (HudSnapshot) -> Unit,
     onSaveHighScore: (String) -> Unit,
@@ -93,27 +101,38 @@ fun CockpitGameScreen(
     onOpenHangar: () -> Unit,
     onExitToTitle: () -> Unit
 ) {
-    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val colors = profile.selectedTheme.toVoidColors()
     var hud by remember { mutableStateOf(engine.snapshotHud()) }
     var showSettings by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     var outcomeRecordedForPhase by remember { mutableStateOf<GamePhase?>(null) }
 
-    val canvasView = remember {
-        GameCanvasView(
-            context = context,
-            engine = engine,
-            onHudSnapshot = { snapshot -> hud = snapshot },
-            onSoundEvents = { events -> audioEngine.playAll(events) },
-            onHapticEvents = { events -> hapticController.triggerAll(events) }
-        )
+    val renderer = remember { GameRenderer() }
+    val inputState = remember { GameInputState() }
+    val frameTick = remember { mutableLongStateOf(0L) }
+    var isResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    isResumed = false
+                    inputState.reset()
+                    freezeWatchdog.disarm()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             audioEngine.stopUfoLoop()
-            canvasView.stopLoop()
+            inputState.reset()
+            freezeWatchdog.disarm()
         }
     }
 
@@ -121,7 +140,68 @@ fun CockpitGameScreen(
         engine.updateProfile(profile)
         audioEngine.enabled = profile.sfxEnabled
         hapticController.enabled = profile.hapticsEnabled
-        canvasView.directTouchDragEnabled = false
+    }
+
+    // Native Compose frame loop synced with Compose VSync — eliminates AndroidView invalidate deadlock
+    LaunchedEffect(Unit) {
+        var lastFrameNanos = 0L
+        var lastHudPublishNanos = 0L
+        var lastPublishedPhase: GamePhase? = null
+        var lastPublishedLives = -1
+
+        while (isActive) {
+            withFrameNanos { frameTimeNanos ->
+                if (!isResumed) {
+                    lastFrameNanos = 0L
+                    freezeWatchdog.disarm()
+                    return@withFrameNanos
+                }
+
+                if (engine.phase == GamePhase.PLAYING) {
+                    freezeWatchdog.beat(
+                        mode = engine.mode.name,
+                        sector = engine.sector,
+                        wave = if (engine.mode == GameMode.CLASSIC_1978) engine.totalWave else engine.waveInSector,
+                        score = engine.score,
+                        enemies = engine.enemies.size,
+                        projectiles = engine.projectiles.size
+                    )
+                } else {
+                    freezeWatchdog.disarm()
+                }
+
+                val dt = if (lastFrameNanos == 0L || engine.phase != GamePhase.PLAYING) {
+                    1f / 120f
+                } else {
+                    ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                }
+                lastFrameNanos = if (engine.phase == GamePhase.PLAYING) frameTimeNanos else 0L
+
+                val input = inputState.consumeForFrame()
+                engine.step(dt, input)
+
+                val sounds = engine.drainSoundEvents()
+                if (sounds.isNotEmpty()) {
+                    runCatching { audioEngine.playAll(sounds) }
+                }
+
+                val haptics = engine.drainHapticEvents()
+                if (haptics.isNotEmpty()) {
+                    runCatching { hapticController.triggerAll(haptics) }
+                }
+
+                val phaseChanged = engine.phase != lastPublishedPhase
+                val livesChanged = engine.player.lives != lastPublishedLives
+                if (phaseChanged || livesChanged || (frameTimeNanos - lastHudPublishNanos) >= HUD_PUBLISH_INTERVAL_NS) {
+                    lastHudPublishNanos = frameTimeNanos
+                    lastPublishedPhase = engine.phase
+                    lastPublishedLives = engine.player.lives
+                    hud = engine.snapshotHud()
+                }
+
+                frameTick.longValue = frameTimeNanos
+            }
+        }
     }
 
     // Auto-pause when folding or unfolding between Cover and Wide/Flex
@@ -161,15 +241,17 @@ fun CockpitGameScreen(
         when (foldInfo.posture) {
             FoldPosture.FLEX_TABLETOP -> {
                 FlexTabletopLayout(
-                    canvasView = canvasView,
+                    renderer = renderer,
+                    engine = engine,
+                    frameTickProvider = { frameTick.longValue },
                     hud = hud,
                     profile = profile,
                     foldInfo = foldInfo,
                     colors = colors,
-                    onDragDelta = { canvasView.addNormalizedDragDelta(it) },
-                    onDash = { canvasView.requestDash(it) },
-                    onEmp = { canvasView.requestEmp() },
-                    onFireHeld = { canvasView.setManualFireHeld(it) },
+                    onDragDelta = { inputState.addNormalizedDragDelta(it) },
+                    onDash = { inputState.requestDash(it) },
+                    onEmp = { inputState.requestEmp() },
+                    onFireHeld = { inputState.setManualFireHeld(it) },
                     onPause = {
                         engine.setPaused(true)
                         hud = engine.snapshotHud()
@@ -179,15 +261,17 @@ fun CockpitGameScreen(
 
             FoldPosture.UNFOLDED_WIDE, FoldPosture.FOLDED_COVER -> {
                 FullScreenEdgeToEdgeLayout(
-                    canvasView = canvasView,
+                    renderer = renderer,
+                    engine = engine,
+                    frameTickProvider = { frameTick.longValue },
                     hud = hud,
                     profile = profile,
                     isWide = foldInfo.isWideScreen,
                     colors = colors,
-                    onDragDelta = { canvasView.addNormalizedDragDelta(it) },
-                    onDash = { canvasView.requestDash(it) },
-                    onEmp = { canvasView.requestEmp() },
-                    onFireHeld = { canvasView.setManualFireHeld(it) },
+                    onDragDelta = { inputState.addNormalizedDragDelta(it) },
+                    onDash = { inputState.requestDash(it) },
+                    onEmp = { inputState.requestEmp() },
+                    onFireHeld = { inputState.setManualFireHeld(it) },
                     onPause = {
                         engine.setPaused(true)
                         hud = engine.snapshotHud()
@@ -261,24 +345,15 @@ fun CockpitGameScreen(
     }
 }
 
-@Composable
-private fun StableGameCanvas(
-    canvasView: GameCanvasView,
-    modifier: Modifier = Modifier
-) {
-    AndroidView(
-        factory = { canvasView },
-        modifier = modifier
-    )
-}
-
 /**
  * 100% edge-to-edge full-screen Mockup C layout (NO sidebars, NO box frame).
  * Default: Right thumb drags anywhere on the right half; Left thumb taps DASH & EMP on bottom-left.
  */
 @Composable
 private fun FullScreenEdgeToEdgeLayout(
-    canvasView: GameCanvasView,
+    renderer: GameRenderer,
+    engine: GameEngine,
+    frameTickProvider: () -> Long,
     hud: HudSnapshot,
     profile: PlayerProfile,
     isWide: Boolean,
@@ -306,9 +381,11 @@ private fun FullScreenEdgeToEdgeLayout(
             .fillMaxSize()
             .onSizeChanged { fullScreenWidthPxRef[0] = it.width.coerceAtLeast(1).toFloat() }
     ) {
-        // 1. Live 120 Hz Neo-Retro Arcade HD full-screen Canvas
-        StableGameCanvas(
-            canvasView = canvasView,
+        // 1. Live 120 Hz Neo-Retro Arcade HD full-screen Compose Canvas
+        GameArenaCanvas(
+            renderer = renderer,
+            engine = engine,
+            frameTickProvider = frameTickProvider,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -663,7 +740,9 @@ private fun FloatingArcadeTopHud(
 
 @Composable
 private fun FlexTabletopLayout(
-    canvasView: GameCanvasView,
+    renderer: GameRenderer,
+    engine: GameEngine,
+    frameTickProvider: () -> Long,
     hud: HudSnapshot,
     profile: PlayerProfile,
     foldInfo: FoldLayoutInfo,
@@ -694,7 +773,12 @@ private fun FlexTabletopLayout(
                     else Modifier.weight(0.54f)
                 )
         ) {
-            StableGameCanvas(canvasView = canvasView, modifier = Modifier.fillMaxSize())
+            GameArenaCanvas(
+                renderer = renderer,
+                engine = engine,
+                frameTickProvider = frameTickProvider,
+                modifier = Modifier.fillMaxSize()
+            )
             FloatingArcadeTopHud(
                 hud = hud,
                 colors = colors,
@@ -1141,6 +1225,8 @@ private fun PauseChip(accentColor: Color, onClick: () -> Unit) {
         )
     }
 }
+
+private const val HUD_PUBLISH_INTERVAL_NS = 33_000_000L // ~30 Hz HUD updates
 
 private fun Color.toArgbCompat(): Int {
     val a = (alpha * 255f).toInt().coerceIn(0, 255)

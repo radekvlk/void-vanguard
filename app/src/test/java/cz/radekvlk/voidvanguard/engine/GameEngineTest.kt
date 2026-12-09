@@ -4,6 +4,7 @@ import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.model.PlayerProfile
+import cz.radekvlk.voidvanguard.model.WeaponType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -385,5 +386,20 @@ class GameEngineTest {
 
         assertEquals(0, targetTurret.hp)
         assertTrue(engine.powerUps.isNotEmpty())
+    }
+
+    @Test
+    fun `homing missiles steer smoothly for 180 frames without hangs or NaN coordinates`() {
+        val engine = GameEngine(Random(24))
+        engine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = true))
+        engine.player.weapon = WeaponType.HOMING_MISSILES
+        engine.player.weaponTimer = 8f
+
+        repeat(180) {
+            engine.step(0.016f, PlayerInput())
+        }
+
+        assertTrue(engine.player.x.isFinite())
+        assertTrue(engine.projectiles.all { it.x.isFinite() && it.y.isFinite() && it.vx.isFinite() && it.vy.isFinite() })
     }
 }
