@@ -315,12 +315,16 @@ object WaveDirector {
             sector = sector.number,
             name = sector.bossName,
             archetype = sector.bossArchetype,
+            y = 48f,
+            baseY = 156f,
+            entranceProgress = 0f,
             vx = 132f + sector.number * 16f,
             width = width,
             height = height,
             coreHp = coreHp,
             maxCoreHp = coreHp,
-            turrets = turrets
+            turrets = turrets,
+            specialTimer = 2.6f
         )
     }
 }

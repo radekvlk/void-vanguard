@@ -159,8 +159,8 @@ class MainActivity : ComponentActivity() {
                             foldInfo = foldInfo,
                             onStartGame = launchRun,
                             onSelectDifficulty = { diff -> updateProfile(profile.copy(difficulty = diff)) },
-                            onOpenLeaderboard = {
-                                leaderboardInitialMode = lastMode
+                            onOpenLeaderboard = { activeMode ->
+                                leaderboardInitialMode = activeMode
                                 screen = AppScreen.LEADERBOARD
                             },
                             onOpenHangar = { screen = AppScreen.HANGAR },

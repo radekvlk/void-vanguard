@@ -250,6 +250,10 @@ class GameEngine(
             bossActive = activeBoss != null,
             bossName = activeBoss?.name ?: "",
             bossHpFraction = activeBoss?.hpFraction ?: 0f,
+            bossPhase = activeBoss?.phase ?: 1,
+            bossShieldActive = activeBoss?.hasActiveTurretShield ?: false,
+            bossAliveTurrets = activeBoss?.turrets?.count { it.isAlive } ?: 0,
+            bossTotalTurrets = activeBoss?.turrets?.size ?: 0,
             enemiesRemaining = enemies.size + if (activeBoss != null) 1 else 0,
             autoFireEnabled = profile.autoFireEnabled,
             bannerText = if (bannerTimer > 0f) bannerText else ""
@@ -953,7 +957,12 @@ class GameEngine(
 
     private fun updateBoss(dt: Float) {
         val b = boss ?: return
+        b.combatTime += dt
         if (b.hitFlashTimer > 0f) b.hitFlashTimer = (b.hitFlashTimer - dt).coerceAtLeast(0f)
+        if (b.attackTelegraphTimer > 0f) b.attackTelegraphTimer = (b.attackTelegraphTimer - dt).coerceAtLeast(0f)
+        if (b.shieldPulseTimer > 0f) b.shieldPulseTimer = (b.shieldPulseTimer - dt).coerceAtLeast(0f)
+        if (b.lungeTimer > 0f) b.lungeTimer = (b.lungeTimer - dt).coerceAtLeast(0f)
+        if (b.damageSparkTimer > 0f) b.damageSparkTimer = (b.damageSparkTimer - dt).coerceAtLeast(0f)
         for (t in b.turrets) {
             if (t.hitFlash > 0f) t.hitFlash = (t.hitFlash - dt).coerceAtLeast(0f)
         }
@@ -962,16 +971,52 @@ class GameEngine(
             return
         }
 
-        // Phase transition below 50% HP
-        if (b.hpFraction < 0.5f && b.phase == 1) {
+        // Dramatic descent entrance into the arena
+        if (b.entranceProgress < 1f) {
+            b.entranceProgress = (b.entranceProgress + dt / 0.75f).coerceAtMost(1f)
+            val t = b.entranceProgress
+            val easeOut = 1f - (1f - t) * (1f - t)
+            b.y = 48f + (b.baseY - 48f) * easeOut
+        }
+
+        // 3-phase escalation: Phase II < 60% HP, Phase III Critical Overdrive < 28% HP
+        if (b.hpFraction < 0.60f && b.phase == 1) {
             b.phase = 2
-            b.vx = (if (b.vx >= 0f) 1f else -1f) * abs(b.vx) * 1.32f
-            showBanner("${b.name} OVERCHARGED!", 1.8f)
+            b.vx = (if (b.vx >= 0f) 1f else -1f) * abs(b.vx) * 1.25f
+            shockwaves += Shockwave(
+                x = b.x, y = b.y, radius = 18f, maxRadius = 340f,
+                life = 0.45f, maxLife = 0.45f, colorArgb = profile.selectedTheme.bossNeonArgb
+            )
+            showBanner("${b.name} — PHASE II OVERCHARGE!", 1.8f)
             shakeTrauma = (shakeTrauma + 0.5f).coerceAtMost(1f)
             emitSound(SoundEvent.BOSS_WARNING)
         }
+        if (b.hpFraction < 0.28f && b.phase == 2) {
+            b.phase = 3
+            b.vx = (if (b.vx >= 0f) 1f else -1f) * abs(b.vx) * 1.18f
+            shockwaves += Shockwave(
+                x = b.x, y = b.y, radius = 24f, maxRadius = 440f,
+                life = 0.55f, maxLife = 0.55f, colorArgb = 0xFFFFE066L
+            )
+            showBanner("${b.name} — CRITICAL OVERDRIVE!", 1.9f)
+            shakeTrauma = (shakeTrauma + 0.68f).coerceAtMost(1f)
+            emitSound(SoundEvent.BOSS_WARNING)
+        }
 
-        // Movement (paused during laser firing)
+        // Battle-damage sparks when heavily damaged
+        if (b.hpFraction < 0.45f && b.damageSparkTimer <= 0f) {
+            b.damageSparkTimer = 0.22f
+            val rx = (rng.nextFloat() - 0.5f) * b.width * 0.65f
+            val ry = (rng.nextFloat() - 0.5f) * b.height * 0.45f
+            spawnBurst(b.x + rx, b.y + ry, 3, 0xFFFFB02EL, 120f)
+            for (t in b.turrets) {
+                if (!t.isAlive && rng.nextFloat() < 0.45f) {
+                    spawnBurst(b.x + t.offsetX, b.y + t.offsetY, 2, 0xFFFF4D2EL, 95f)
+                }
+            }
+        }
+
+        // Movement & hover flight (paused during laser firing)
         if (b.laserState == BossLaserState.IDLE) {
             b.x += b.vx * dt
             val halfW = b.width * 0.5f + 24f
@@ -982,12 +1027,32 @@ class GameEngine(
                 b.x = WorldCoords.ARENA_RIGHT - halfW
                 b.vx = -abs(b.vx)
             }
+            if (b.entranceProgress >= 1f) {
+                val hoverAmp = when (b.archetype) {
+                    BossArchetype.QUANTUM_PHANTOM -> 16f
+                    BossArchetype.OMEGA_INVADER -> 10f
+                    else -> 12f
+                }
+                val hoverFreq = if (b.phase >= 2) 2.6f else 1.8f
+                val lungeOffset = if (b.lungeTimer > 0f) {
+                    sin((b.lungeTimer / 0.85f) * PI.toFloat()) * 48f
+                } else {
+                    0f
+                }
+                b.y = b.baseY + sin(b.combatTime * hoverFreq) * hoverAmp + lungeOffset
+            }
+        }
+
+        val phaseRateMult = when (b.phase) {
+            1 -> 1f
+            2 -> 1.35f
+            else -> 1.65f
         }
 
         // Turret fire
         for (t in b.turrets) {
             if (!t.isAlive) continue
-            t.fireTimer -= dt * (if (b.phase == 2) 1.4f else 1f)
+            t.fireTimer -= dt * phaseRateMult
             if (t.fireTimer <= 0f) {
                 t.fireTimer = 0.95f + rng.nextFloat() * 0.45f
                 val tx = b.x + t.offsetX
@@ -1004,14 +1069,22 @@ class GameEngine(
         }
 
         // Core radial barrage
-        b.barrageTimer -= dt * (if (b.phase == 2) 1.45f else 1f)
+        b.barrageTimer -= dt * phaseRateMult
         if (b.barrageTimer <= 0f) {
             b.barrageTimer = if (b.archetype == BossArchetype.IRON_SCORPION) 1.5f else 1.75f
             val fan = when (b.archetype) {
-                BossArchetype.OMEGA_INVADER -> if (b.phase == 2) 9 else 7
-                else -> if (b.phase == 2) 7 else 5
+                BossArchetype.OMEGA_INVADER -> when {
+                    b.phase >= 3 -> 11
+                    b.phase == 2 -> 9
+                    else -> 7
+                }
+                else -> when {
+                    b.phase >= 3 -> 9
+                    b.phase == 2 -> 7
+                    else -> 5
+                }
             }
-            val spread = if (fan >= 7) 0.18f else 0.22f
+            val spread = if (fan >= 9) 0.15f else if (fan >= 7) 0.18f else 0.22f
             for (i in 0 until fan) {
                 val angle = (i - (fan - 1) * 0.5f) * spread
                 projectiles += Projectile(
@@ -1059,7 +1132,11 @@ class GameEngine(
                 if (b.laserTimer <= 0f) {
                     b.laserState = BossLaserState.IDLE
                     val baseCd = if (b.archetype == BossArchetype.IRON_SCORPION) 3.4f else 4.5f
-                    b.laserTimer = if (b.phase == 2) baseCd * 0.74f else baseCd
+                    b.laserTimer = when {
+                        b.phase >= 3 -> baseCd * 0.62f
+                        b.phase == 2 -> baseCd * 0.74f
+                        else -> baseCd
+                    }
                 }
             }
         }
@@ -1070,33 +1147,101 @@ class GameEngine(
             BossArchetype.CYBER_KRAKEN -> {
                 b.specialTimer -= dt
                 if (b.specialTimer <= 0f) {
-                    b.specialTimer = if (b.phase == 2) 2.7f else 3.6f
+                    b.specialTimer = when {
+                        b.phase >= 3 -> 2.2f
+                        b.phase == 2 -> 2.7f
+                        else -> 3.5f
+                    }
+                    b.attackTelegraphTimer = 0.35f
                     val dx = player.x - b.x
                     val dy = (player.y - b.y).coerceAtLeast(160f)
                     val baseAngle = atan2(dx, dy)
-                    for (offset in listOf(-0.26f, -0.09f, 0.09f, 0.26f)) {
+                    val offsets = if (b.phase >= 2) {
+                        listOf(-0.34f, -0.20f, -0.07f, 0.07f, 0.20f, 0.34f)
+                    } else {
+                        listOf(-0.26f, -0.09f, 0.09f, 0.26f)
+                    }
+                    for (offset in offsets) {
                         val a = baseAngle + offset
                         projectiles += Projectile(
-                            x = b.x + sin(offset) * 58f,
+                            x = b.x + sin(offset) * 64f,
                             y = b.y + b.height * 0.52f,
-                            vx = sin(a) * 390f,
-                            vy = cos(a) * 390f,
+                            vx = sin(a) * 395f,
+                            vy = cos(a) * 395f,
                             fromPlayer = false,
                             kind = ProjectileKind.ENEMY_PLASMA,
                             damage = 1,
                             radius = 6f
                         )
                     }
+                    if (b.phase >= 3) {
+                        for (flank in listOf(-1f, 1f)) {
+                            val a = baseAngle + flank * 0.42f
+                            projectiles += Projectile(
+                                x = b.x + flank * 88f,
+                                y = b.y + b.height * 0.48f,
+                                vx = sin(a) * 425f,
+                                vy = cos(a) * 425f,
+                                fromPlayer = false,
+                                kind = ProjectileKind.BOSS_ORB,
+                                damage = 1,
+                                radius = 7f
+                            )
+                        }
+                    }
                     emitSound(SoundEvent.BOSS_WARNING)
                 }
             }
-            BossArchetype.HYDRA_CARRIER, BossArchetype.OMEGA_INVADER -> {
-                if (b.archetype == BossArchetype.OMEGA_INVADER && b.phase == 1) return
+            BossArchetype.IRON_SCORPION -> {
                 b.specialTimer -= dt
                 if (b.specialTimer <= 0f) {
-                    b.specialTimer = if (b.phase == 2) 4.4f else 5.6f
-                    if (enemies.size < 6) {
-                        for (dir in listOf(-1f, 1f)) {
+                    b.specialTimer = when {
+                        b.phase >= 3 -> 2.5f
+                        b.phase == 2 -> 3.1f
+                        else -> 3.9f
+                    }
+                    b.lungeTimer = 0.85f
+                    b.attackTelegraphTimer = 0.40f
+                    val shotsPerClaw = if (b.phase >= 2) 3 else 2
+                    for (clawSign in listOf(-1f, 1f)) {
+                        val cx = b.x + clawSign * 108f
+                        val cy = b.y + 42f
+                        val dx = player.x - cx
+                        val dy = (player.y - cy).coerceAtLeast(150f)
+                        val aim = atan2(dx, dy)
+                        spawnBurst(cx, cy, 8, 0xFFFFB000L, 175f)
+                        for (k in 0 until shotsPerClaw) {
+                            val spreadOffset = (k - (shotsPerClaw - 1) * 0.5f) * 0.16f - clawSign * 0.06f
+                            val angle = aim + spreadOffset
+                            val isHeavy = k == shotsPerClaw / 2
+                            projectiles += Projectile(
+                                x = cx,
+                                y = cy,
+                                vx = sin(angle) * 420f,
+                                vy = cos(angle) * 420f,
+                                fromPlayer = false,
+                                kind = if (isHeavy) ProjectileKind.ENEMY_HEAVY else ProjectileKind.BOSS_ORB,
+                                damage = 1,
+                                radius = if (isHeavy) 7.5f else 6.5f
+                            )
+                        }
+                    }
+                    emitSound(SoundEvent.BOSS_WARNING)
+                }
+            }
+            BossArchetype.HYDRA_CARRIER -> {
+                b.specialTimer -= dt
+                if (b.specialTimer <= 0f) {
+                    b.specialTimer = when {
+                        b.phase >= 3 -> 3.5f
+                        b.phase == 2 -> 4.2f
+                        else -> 5.2f
+                    }
+                    b.attackTelegraphTimer = 0.35f
+                    if (enemies.size < 7) {
+                        val dirs = if (b.phase >= 2) listOf(-1f, 0f, 1f) else listOf(-1f, 1f)
+                        for (dir in dirs) {
+                            if (enemies.size >= 7) break
                             enemies += Enemy(
                                 id = ++entityIdSeq,
                                 type = EnemyType.MINI_DRONE,
@@ -1107,9 +1252,26 @@ class GameEngine(
                                 hp = 1,
                                 maxHp = 1,
                                 state = EnemyState.DIVING,
-                                divePhase = if (dir > 0f) 0f else 3.14f
+                                divePhase = if (dir > 0f) 0f else if (dir < 0f) 3.14f else 1.57f
                             )
                         }
+                    }
+                    for (side in listOf(-1f, 1f)) {
+                        val sx = b.x + side * 66f
+                        val sy = b.y + 24f
+                        val dx = player.x - sx
+                        val dy = (player.y - sy).coerceAtLeast(150f)
+                        val angle = atan2(dx, dy)
+                        projectiles += Projectile(
+                            x = sx,
+                            y = sy,
+                            vx = sin(angle) * 380f,
+                            vy = cos(angle) * 380f,
+                            fromPlayer = false,
+                            kind = ProjectileKind.ENEMY_PLASMA,
+                            damage = 1,
+                            radius = 5.5f
+                        )
                     }
                 }
             }
@@ -1118,24 +1280,51 @@ class GameEngine(
                     b.blinkTelegraphTimer -= dt
                     if (b.blinkTelegraphTimer <= 0f) {
                         spawnBurst(b.x, b.y, 18, profile.selectedTheme.bossNeonArgb, 260f)
+                        shockwaves += Shockwave(
+                            x = b.x, y = b.y, radius = 14f, maxRadius = 180f,
+                            life = 0.32f, maxLife = 0.32f, colorArgb = 0xFFC75BFFL
+                        )
                         b.x = b.blinkTargetX
                         spawnBurst(b.x, b.y, 18, profile.selectedTheme.primaryNeonArgb, 260f)
-                        for (offset in listOf(-0.22f, 0f, 0.22f)) {
-                            val dx = player.x - b.x
-                            val dy = (player.y - b.y).coerceAtLeast(150f)
-                            val baseAngle = atan2(dx, dy) + offset
+                        shockwaves += Shockwave(
+                            x = b.x, y = b.y, radius = 14f, maxRadius = 180f,
+                            life = 0.32f, maxLife = 0.32f, colorArgb = 0xFF00F0FFL
+                        )
+                        val offsets = if (b.phase >= 2) {
+                            listOf(-0.32f, -0.16f, 0f, 0.16f, 0.32f)
+                        } else {
+                            listOf(-0.22f, 0f, 0.22f)
+                        }
+                        val dx = player.x - b.x
+                        val dy = (player.y - b.y).coerceAtLeast(150f)
+                        val aim = atan2(dx, dy)
+                        for (offset in offsets) {
+                            val angle = aim + offset
                             projectiles += Projectile(
                                 x = b.x, y = b.y + b.height * 0.45f,
-                                vx = sin(baseAngle) * 410f, vy = cos(baseAngle) * 410f,
+                                vx = sin(angle) * 415f, vy = cos(angle) * 415f,
                                 fromPlayer = false, kind = ProjectileKind.BOSS_ORB, damage = 1, radius = 6.5f
+                            )
+                        }
+                        for (flank in listOf(-1f, 1f)) {
+                            val angle = aim + flank * 0.45f
+                            projectiles += Projectile(
+                                x = b.x + flank * 58f, y = b.y + 18f,
+                                vx = sin(angle) * 390f, vy = cos(angle) * 390f,
+                                fromPlayer = false, kind = ProjectileKind.ENEMY_PLASMA, damage = 1, radius = 5.5f
                             )
                         }
                     }
                 } else {
                     b.specialTimer -= dt
                     if (b.specialTimer <= 0f && b.laserState == BossLaserState.IDLE) {
-                        b.specialTimer = if (b.phase == 2) 3.4f else 4.8f
-                        b.blinkTelegraphTimer = 0.72f
+                        b.specialTimer = when {
+                            b.phase >= 3 -> 2.8f
+                            b.phase == 2 -> 3.4f
+                            else -> 4.6f
+                        }
+                        b.blinkTelegraphTimer = 0.68f
+                        b.attackTelegraphTimer = 0.68f
                         val halfW = b.width * 0.5f + 32f
                         val minX = WorldCoords.ARENA_LEFT + halfW
                         val maxX = WorldCoords.ARENA_RIGHT - halfW
@@ -1147,7 +1336,54 @@ class GameEngine(
                     }
                 }
             }
-            else -> Unit
+            BossArchetype.OMEGA_INVADER -> {
+                b.specialTimer -= dt
+                if (b.specialTimer <= 0f) {
+                    b.specialTimer = when {
+                        b.phase >= 3 -> 1.85f
+                        b.phase == 2 -> 2.4f
+                        else -> 3.1f
+                    }
+                    b.attackTelegraphTimer = 0.35f
+                    b.spiralAngle += 0.48f
+                    val armCount = when {
+                        b.phase >= 3 -> 8
+                        b.phase == 2 -> 6
+                        else -> 4
+                    }
+                    for (i in 0 until armCount) {
+                        val frac = i.toFloat() / armCount.toFloat()
+                        val sweep = (frac - 0.5f) * 2.2f + sin(b.spiralAngle) * 0.38f
+                        projectiles += Projectile(
+                            x = b.x + sin(sweep) * 36f,
+                            y = b.y + b.height * 0.42f,
+                            vx = sin(sweep) * 395f,
+                            vy = cos(sweep) * 395f,
+                            fromPlayer = false,
+                            kind = ProjectileKind.BOSS_ORB,
+                            damage = 1,
+                            radius = 6.5f
+                        )
+                    }
+                    if (b.phase >= 2 && enemies.size < 6) {
+                        for (dir in listOf(-1f, 1f)) {
+                            enemies += Enemy(
+                                id = ++entityIdSeq,
+                                type = EnemyType.MINI_DRONE,
+                                x = (b.x + dir * 92f).coerceIn(WorldCoords.ARENA_LEFT + 28f, WorldCoords.ARENA_RIGHT - 28f),
+                                y = b.y + b.height * 0.48f,
+                                homeX = b.x + dir * 92f,
+                                homeY = b.y + 84f,
+                                hp = 1,
+                                maxHp = 1,
+                                state = EnemyState.DIVING,
+                                divePhase = if (dir > 0f) 0f else 3.14f
+                            )
+                        }
+                    }
+                    emitSound(SoundEvent.BOSS_WARNING)
+                }
+            }
         }
     }
 
@@ -1320,6 +1556,19 @@ class GameEngine(
                         if (t.hp <= 0) {
                             addScore(350)
                             spawnBurst(tx, ty, 18, profile.selectedTheme.bossNeonArgb, 280f)
+                            val turretDrops = listOf(
+                                PowerUpType.WEAPON_SPREAD,
+                                PowerUpType.WEAPON_RAILGUN,
+                                PowerUpType.WEAPON_HOMING,
+                                PowerUpType.WINGMAN,
+                                PowerUpType.SHIELD_REPAIR
+                            )
+                            powerUps += PowerUp(
+                                x = tx,
+                                y = ty,
+                                vy = 148f,
+                                type = turretDrops[rng.nextInt(turretDrops.size)]
+                            )
                             if (!activeBoss.hasActiveTurretShield) {
                                 emitSound(SoundEvent.SHIELD_BREAK)
                                 showBanner("BOSS SHIELD DOWN — CORE EXPOSED!", 1.6f)
@@ -1507,6 +1756,7 @@ class GameEngine(
             b.shieldAbsorbCounter += 1
             val every = profile.difficulty.bossShieldAbsorbEvery.coerceAtLeast(1)
             if (b.shieldAbsorbCounter % every != 0) {
+                b.shieldPulseTimer = 0.28f
                 emitSound(SoundEvent.SHIELD_BLOCK)
                 spawnBurst(hitX, hitY, 5, 0xFF00F0FFL, 140f)
                 return
@@ -1526,11 +1776,23 @@ class GameEngine(
             shakeTrauma = 1f
             emitSound(SoundEvent.BOSS_EXPLODE)
             emitHaptic(HapticEvent.BOSS_EXPLODE)
-            spawnBurst(b.x, b.y, 46, profile.selectedTheme.bossNeonArgb, 380f)
+            explosions += PixelExplosion(b.x, b.y, 0.45f, 0.45f, profile.selectedTheme.bossNeonArgb, isUfo = true)
+            for (t in b.turrets) {
+                val tx = b.x + t.offsetX
+                val ty = b.y + t.offsetY
+                explosions += PixelExplosion(tx, ty, 0.35f, 0.35f, 0xFFFFE066L)
+                spawnBurst(tx, ty, 12, 0xFFFFE066L, 260f)
+            }
+            spawnBurst(b.x, b.y, 52, profile.selectedTheme.bossNeonArgb, 400f)
             shockwaves += Shockwave(
                 x = b.x, y = b.y, radius = 24f, maxRadius = 620f,
                 life = 0.65f, maxLife = 0.65f,
                 colorArgb = profile.selectedTheme.bossNeonArgb
+            )
+            shockwaves += Shockwave(
+                x = b.x, y = b.y, radius = 12f, maxRadius = 420f,
+                life = 0.48f, maxLife = 0.48f,
+                colorArgb = 0xFFFFE066L
             )
             floatingTexts += FloatingText(b.x, b.y, "${b.name} DESTROYED +$pts", 1.4f, 1.4f, 0xFFFFE066L)
             runStarCores += 35 + sector * 15

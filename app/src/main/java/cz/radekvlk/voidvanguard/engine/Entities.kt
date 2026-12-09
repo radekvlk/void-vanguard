@@ -126,7 +126,15 @@ data class Boss(
     var blinkTargetX: Float = WorldCoords.WORLD_W * 0.5f,
     var shieldAbsorbCounter: Int = 0,
     var stunnedTimer: Float = 0f,
-    var hitFlashTimer: Float = 0f
+    var hitFlashTimer: Float = 0f,
+    var combatTime: Float = 0f,
+    var baseY: Float = 156f,
+    var entranceProgress: Float = 1f,
+    var lungeTimer: Float = 0f,
+    var attackTelegraphTimer: Float = 0f,
+    var spiralAngle: Float = 0f,
+    var shieldPulseTimer: Float = 0f,
+    var damageSparkTimer: Float = 0f
 ) {
     val hasActiveTurretShield: Boolean get() = turrets.any { it.isAlive }
     val totalHp: Int get() = coreHp + turrets.sumOf { it.hp.coerceAtLeast(0) }
@@ -140,7 +148,8 @@ data class Ufo(
     var vx: Float,
     var hp: Int = 2,
     val radius: Float = 26f,
-    var hitFlash: Float = 0f
+    var hitFlash: Float = 0f,
+    val maxHp: Int = hp
 )
 
 enum class ProjectileKind {

@@ -107,6 +107,10 @@ data class HudSnapshot(
     val bossActive: Boolean = false,
     val bossName: String = "",
     val bossHpFraction: Float = 0f,
+    val bossPhase: Int = 1,
+    val bossShieldActive: Boolean = false,
+    val bossAliveTurrets: Int = 0,
+    val bossTotalTurrets: Int = 0,
     val enemiesRemaining: Int = 0,
     val autoFireEnabled: Boolean = true,
     val bannerText: String = ""

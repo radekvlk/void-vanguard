@@ -67,7 +67,7 @@ fun TitleScreen(
     foldInfo: FoldLayoutInfo,
     onStartGame: (GameMode, Int) -> Unit,
     onSelectDifficulty: (DifficultyLevel) -> Unit,
-    onOpenLeaderboard: () -> Unit,
+    onOpenLeaderboard: (GameMode) -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
     onCheckUpdates: () -> Unit
@@ -137,8 +137,9 @@ fun TitleScreen(
                         entries = leaderboardEntries,
                         activeTab = leaderboardTabMode,
                         colors = colors,
+                        isWide = true,
                         onSelectTab = { leaderboardTabMode = it },
-                        onOpenFullHallOfFame = onOpenLeaderboard,
+                        onOpenFullHallOfFame = { onOpenLeaderboard(leaderboardTabMode) },
                         modifier = Modifier
                             .weight(0.45f)
                             .fillMaxHeight(0.92f)
@@ -175,8 +176,9 @@ fun TitleScreen(
                         entries = leaderboardEntries,
                         activeTab = leaderboardTabMode,
                         colors = colors,
+                        isWide = false,
                         onSelectTab = { leaderboardTabMode = it },
-                        onOpenFullHallOfFame = onOpenLeaderboard,
+                        onOpenFullHallOfFame = { onOpenLeaderboard(leaderboardTabMode) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -622,6 +624,7 @@ private fun TitleLeaderboardCard(
     entries: List<HighScoreEntry>,
     activeTab: GameMode,
     colors: VoidColors,
+    isWide: Boolean,
     onSelectTab: (GameMode) -> Unit,
     onOpenFullHallOfFame: () -> Unit,
     modifier: Modifier = Modifier
@@ -635,74 +638,80 @@ private fun TitleLeaderboardCard(
             .clip(RoundedCornerShape(18.dp))
             .background(Color(0x8E0A141C))
             .border(1.dp, Color(0x447AA0B8), RoundedCornerShape(18.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(16.dp)
     ) {
-        Column {
-            // Card Header: Trophy/Star + HIGH SCORES + Compact Mode Tabs
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "★",
-                        color = Color(0xFFFFD65A),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                    Text(
-                        text = "HIGH SCORES",
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 1.sp
-                    )
-                }
+        // Card Header: Trophy/Star + HIGH SCORES on top, full-width 3-tab switcher below
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "★",
+                color = Color(0xFFFFD65A),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Black
+            )
+            Text(
+                text = "HIGH SCORES",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
 
-                Row(
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x66070D12))
+                .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            for (mode in GameMode.entries) {
+                val active = mode == activeTab
+                val tabLabel = when (mode) {
+                    GameMode.CLASSIC_1978 -> "1978"
+                    GameMode.CAMPAIGN -> "CAMPAIGN"
+                    GameMode.ENDLESS -> "ENDLESS"
+                }
+                Box(
                     modifier = Modifier
+                        .weight(1f)
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0x66070D12))
-                        .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
-                        .padding(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        .background(if (active) Color(0x33FFD65A) else Color.Transparent)
+                        .then(
+                            if (active) Modifier.border(1.dp, Color(0xFFFFD65A), RoundedCornerShape(50))
+                            else Modifier
+                        )
+                        .clickable { onSelectTab(mode) }
+                        .padding(horizontal = 4.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    for (mode in GameMode.entries) {
-                        val active = mode == activeTab
-                        val shortLabel = when (mode) {
-                            GameMode.CLASSIC_1978 -> "1978"
-                            GameMode.CAMPAIGN -> "CMP"
-                            GameMode.ENDLESS -> "END"
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (active) Color(0x33FFD65A) else Color.Transparent)
-                                .then(
-                                    if (active) Modifier.border(1.dp, Color(0xFFFFD65A), RoundedCornerShape(50))
-                                    else Modifier
-                                )
-                                .clickable { onSelectTab(mode) }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = shortLabel,
-                                color = if (active) Color(0xFFFFE588) else Color(0xFF8AA2B2),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                    }
+                    Text(
+                        text = tabLabel,
+                        color = if (active) Color(0xFFFFE588) else Color(0xFF93AAB8),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
+        val bodyContent: @Composable () -> Unit = {
             if (tabEntries.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -729,7 +738,16 @@ private fun TitleLeaderboardCard(
                     }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = if (isWide) {
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     tabEntries.forEachIndexed { index, entry ->
                         val rank = index + 1
                         val rankColor = when (rank) {
@@ -801,6 +819,18 @@ private fun TitleLeaderboardCard(
                     }
                 }
             }
+        }
+
+        if (isWide) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                bodyContent()
+            }
+        } else {
+            bodyContent()
         }
 
         Spacer(modifier = Modifier.height(12.dp))

@@ -474,7 +474,8 @@ private fun FloatingArcadeTopHud(
                 Spacer(modifier = Modifier.height(3.dp))
                 val wavePillText = when {
                     isClassic -> "CLASSIC 1978 • WAVE ${hud.totalWave.toString().padStart(2, '0')}"
-                    hud.bossActive -> "LEVEL ${hud.sector} • BOSS"
+                    hud.bossActive -> "LVL ${hud.sector} • BOSS FIGHT"
+                    hud.waveInSector == hud.wavesPerLevel - 1 -> "LVL ${hud.sector} • W${hud.waveInSector}/${hud.wavesPerLevel} • BOSS NEXT"
                     else -> "LVL ${hud.sector} • WAVE ${hud.waveInSector}/${hud.wavesPerLevel}"
                 }
                 Box(
@@ -536,33 +537,81 @@ private fun FloatingArcadeTopHud(
         // Boss HP bar directly underneath when Boss is active
         if (hud.bossActive) {
             Spacer(modifier = Modifier.height(6.dp))
+            val phaseLabel = when {
+                hud.bossPhase >= 3 -> "OVERDRIVE"
+                hud.bossPhase == 2 -> "PHASE II"
+                else -> "PHASE I"
+            }
+            val barColor = when {
+                hud.bossPhase >= 3 -> Color(0xFFFFB02E)
+                hud.bossShieldActive -> Color(0xFFFF4D6D)
+                else -> Color(0xFFFF3B5C)
+            }
+            val statusText = if (hud.bossShieldActive) {
+                "SHIELD • ${hud.bossAliveTurrets}/${hud.bossTotalTurrets} TURRETS"
+            } else {
+                "CORE EXPOSED"
+            }
+            val statusColor = if (hud.bossShieldActive) Color(0xFF00F0FF) else Color(0xFFFFE066)
+
             Column(
-                modifier = Modifier.fillMaxWidth(if (isWide) 0.56f else 0.82f),
+                modifier = Modifier.fillMaxWidth(if (isWide) 0.60f else 0.88f),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = hud.bossName,
-                    color = Color(0xFFFF3B5C),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.4.sp
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${hud.bossName} • $phaseLabel",
+                        color = barColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.1.sp
+                    )
+                    Text(
+                        text = statusText,
+                        color = statusColor,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
                 Spacer(modifier = Modifier.height(3.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(7.dp)
+                        .height(9.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(Color(0x99200812))
-                        .border(1.dp, Color(0xFFFF3B5C).copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                        .border(1.dp, barColor.copy(alpha = 0.82f), RoundedCornerShape(4.dp))
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(hud.bossHpFraction.coerceIn(0f, 1f))
-                            .background(Color(0xFFFF3B5C))
+                            .background(barColor)
                     )
+                    // Subtle phase threshold markers at 28% and 60%
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        Spacer(modifier = Modifier.weight(0.28f))
+                        Box(
+                            modifier = Modifier
+                                .width(1.5.dp)
+                                .fillMaxHeight()
+                                .background(Color.White.copy(alpha = 0.45f))
+                        )
+                        Spacer(modifier = Modifier.weight(0.32f))
+                        Box(
+                            modifier = Modifier
+                                .width(1.5.dp)
+                                .fillMaxHeight()
+                                .background(Color.White.copy(alpha = 0.45f))
+                        )
+                        Spacer(modifier = Modifier.weight(0.40f))
+                    }
                 }
             }
         }

@@ -373,53 +373,19 @@ class VectorSprites {
         time: Float = 0f
     ) {
         val hit = ufo.hitFlash > 0f
-        val crimson = if (hit) Color.WHITE else 0xFFFF2A45.toInt()
-        val gold = if (hit) Color.WHITE else 0xFFFFD65A.toInt()
-        val rx = 32f * scale
-        val ry = 10.5f * scale
-
-        // Smooth directional light trail behind saucer
-        val trailDir = if (ufo.vx >= 0f) -1f else 1f
-        for (i in 1..4) {
-            strokePaint.color = withAlpha(crimson, (76 - i * 16).coerceAtLeast(10))
-            strokePaint.strokeWidth = (4.5f - i * 0.8f) * scale
-            val offsetY = (i - 2.5f) * 2.2f * scale
-            canvas.drawLine(
-                cx + trailDir * rx * 0.4f,
-                cy + offsetY,
-                cx + trailDir * (rx + (20f + i * 14f) * scale),
-                cy + offsetY,
-                strokePaint
-            )
-        }
-
-        // Saucer outer hull glow + body
-        rect.set(cx - rx, cy - ry, cx + rx, cy + ry)
-        glowPaint.color = withAlpha(crimson, 125)
-        glowPaint.strokeWidth = 9f * scale
-        canvas.drawOval(rect, glowPaint)
-
-        fillPaint.color = withAlpha(crimson, 215)
-        canvas.drawOval(rect, fillPaint)
-
-        strokePaint.color = gold
-        strokePaint.strokeWidth = 2.0f * scale
-        canvas.drawOval(rect, strokePaint)
-
-        // Luminous glass upper dome
-        rect.set(cx - rx * 0.48f, cy - ry * 1.95f, cx + rx * 0.48f, cy + ry * 0.1f)
-        fillPaint.color = withAlpha(gold, 115)
-        canvas.drawArc(rect, 180f, 180f, true, fillPaint)
-        strokePaint.color = Color.WHITE
-        strokePaint.strokeWidth = 1.6f * scale
-        canvas.drawArc(rect, 195f, 150f, false, strokePaint)
-
-        // Animated golden equatorial porthole lights
-        for (i in -2..2) {
-            val pulse = (0.55f + 0.45f * sin(time * 12f + i * 1.2f))
-            fillPaint.color = withAlpha(gold, (140 + 115 * pulse).toInt().coerceIn(0, 255))
-            canvas.drawCircle(cx + i * 10.5f * scale, cy + 1f * scale, 2.3f * scale, fillPaint)
-        }
+        drawVoxelUfo(
+            canvas = canvas,
+            cx = cx,
+            cy = cy,
+            cellPx = 4.15f * scale,
+            hullColor = if (hit) Color.WHITE else 0xFFFF2A45.toInt(),
+            windowColor = 0xFFFFE066.toInt(),
+            time = time,
+            vx = ufo.vx,
+            showTrail = true,
+            hp = ufo.hp,
+            maxHp = ufo.maxHp
+        )
     }
 
     fun drawPixelExplosion(
@@ -482,15 +448,16 @@ class VectorSprites {
     ) {
         val f = frame % 2
         if (kind == 0) {
-            // Draw modernized UFO scaled to icon size
-            val ufoScale = (cellPx * 16f) / 68f
-            drawClassicUfo(
+            drawVoxelUfo(
                 canvas = canvas,
-                ufo = Ufo(x = cx, y = cy, vx = 1f),
                 cx = cx,
-                cy = cy + 2f * ufoScale,
-                scale = ufoScale,
-                time = f * 0.5f
+                cy = cy,
+                cellPx = cellPx * 0.72f,
+                hullColor = color,
+                windowColor = 0xFFFFE066.toInt(),
+                time = f * 0.8f,
+                vx = 1f,
+                showTrail = false
             )
             return
         }
@@ -718,46 +685,119 @@ class VectorSprites {
     }
 
     fun drawUfo(canvas: Canvas, ufo: Ufo, cx: Float, cy: Float, scale: Float, time: Float) {
-        val color = if (ufo.hitFlash > 0f) Color.WHITE else 0xFFFF3B5C.toInt()
-        val gold = 0xFFFFE066.toInt()
-        val rx = 34f * scale
-        val ry = 12f * scale
+        val hit = ufo.hitFlash > 0f
+        drawVoxelUfo(
+            canvas = canvas,
+            cx = cx,
+            cy = cy,
+            cellPx = 4.35f * scale,
+            hullColor = if (hit) Color.WHITE else 0xFFFF2A45.toInt(),
+            windowColor = 0xFFFFE066.toInt(),
+            time = time,
+            vx = ufo.vx,
+            showTrail = true,
+            hp = ufo.hp,
+            maxHp = ufo.maxHp
+        )
+    }
 
-        // Speed trail
-        val trailDir = if (ufo.vx >= 0f) -1f else 1f
-        for (i in 1..3) {
-            fillPaint.color = withAlpha(gold, 65 - i * 18)
-            canvas.drawLine(
-                cx,
-                cy + (i - 2) * 3.5f * scale,
-                cx + trailDir * (54f + i * 14f) * scale,
-                cy + (i - 2) * 3.5f * scale,
-                fillPaint.apply { strokeWidth = 2.2f * scale }
-            )
+    private fun drawVoxelUfo(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        cellPx: Float,
+        hullColor: Int,
+        windowColor: Int,
+        time: Float,
+        vx: Float,
+        showTrail: Boolean,
+        hp: Int = 1,
+        maxHp: Int = 1
+    ) {
+        val rows = CLASSIC_UFO.size
+        val cols = CLASSIC_UFO[0].length
+        val totalW = cols * cellPx
+        val totalH = rows * cellPx
+        val startX = cx - totalW * 0.5f
+        val startY = cy - totalH * 0.5f
+
+        if (showTrail) {
+            val trailDir = if (vx >= 0f) -1f else 1f
+            val trailBaseX = cx + trailDir * (totalW * 0.54f)
+            for (i in 1..4) {
+                val fleckSize = cellPx * (0.95f - i * 0.14f)
+                val alpha = (115 - i * 22).coerceAtLeast(18)
+                val tx = trailBaseX + trailDir * i * cellPx * 2.15f
+                val ty = cy + ((i % 2) * 2 - 1) * cellPx * 0.65f
+                fillPaint.color = withAlpha(hullColor, alpha)
+                rect.set(tx - fleckSize * 0.5f, ty - fleckSize * 0.5f, tx + fleckSize * 0.5f, ty + fleckSize * 0.5f)
+                canvas.drawRoundRect(rect, cellPx * 0.16f, cellPx * 0.16f, fillPaint)
+            }
         }
 
-        rect.set(cx - rx, cy - ry, cx + rx, cy + ry)
-        fillPaint.color = withAlpha(color, 75)
-        canvas.drawOval(rect, fillPaint)
-        glowPaint.color = withAlpha(color, 130)
-        glowPaint.strokeWidth = 8f * scale
-        canvas.drawOval(rect, glowPaint)
-        strokePaint.color = color
-        strokePaint.strokeWidth = 2.5f * scale
-        canvas.drawOval(rect, strokePaint)
+        val bloomHull = withAlpha(hullColor, 58)
+        val highlightHull = withAlpha(blendTowardWhite(hullColor, 0.50f), Color.alpha(hullColor))
+        val shadeHull = withAlpha(scaleColor(hullColor, 0.65f), Color.alpha(hullColor))
+        val pad = cellPx * 0.06f
+        val corner = cellPx * 0.16f
 
-        // Glowing golden upper dome
-        rect.set(cx - rx * 0.46f, cy - ry * 1.9f, cx + rx * 0.46f, cy)
-        fillPaint.color = withAlpha(gold, 80)
-        canvas.drawArc(rect, 180f, 180f, true, fillPaint)
-        strokePaint.color = gold
-        strokePaint.strokeWidth = 2.2f * scale
-        canvas.drawArc(rect, 180f, 180f, false, strokePaint)
+        for (r in 0 until rows) {
+            val rowStr = CLASSIC_UFO[r]
+            for (c in 0 until cols) {
+                val ch = rowStr[c]
+                if (ch == '.') continue
+                val x0 = startX + c * cellPx
+                val y0 = startY + r * cellPx
 
-        for (i in -2..2) {
-            val pulse = ((sin(time * 14f + i) + 1f) * 0.5f * 200f + 55f).toInt()
-            fillPaint.color = Color.argb(pulse, 255, 230, 120)
-            canvas.drawCircle(cx + i * 11f * scale, cy, 2.4f * scale, fillPaint)
+                if (ch == 'W') {
+                    val pulse = 0.45f + 0.55f * sin(time * 12f + c * 0.9f)
+                    val winColor = blendTowardWhite(windowColor, pulse * 0.65f)
+                    fillPaint.color = withAlpha(windowColor, (90 + 90 * pulse).toInt().coerceIn(0, 255))
+                    rect.set(x0 - cellPx * 0.25f, y0 - cellPx * 0.25f, x0 + cellPx * 1.25f, y0 + cellPx * 1.25f)
+                    canvas.drawRoundRect(rect, corner * 1.5f, corner * 1.5f, fillPaint)
+
+                    fillPaint.color = winColor
+                    rect.set(x0 + pad, y0 + pad, x0 + cellPx - pad, y0 + cellPx - pad)
+                    canvas.drawRoundRect(rect, corner, corner, fillPaint)
+                } else {
+                    fillPaint.color = bloomHull
+                    rect.set(x0 - cellPx * 0.18f, y0 - cellPx * 0.18f, x0 + cellPx * 1.18f, y0 + cellPx * 1.18f)
+                    canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, fillPaint)
+
+                    fillPaint.color = shadeHull
+                    rect.set(x0 + pad, y0 + pad, x0 + cellPx - pad, y0 + cellPx - pad)
+                    canvas.drawRoundRect(rect, corner, corner, fillPaint)
+
+                    fillPaint.color = hullColor
+                    rect.set(x0 + pad, y0 + pad, x0 + cellPx - pad * 1.8f, y0 + cellPx - pad * 1.8f)
+                    canvas.drawRoundRect(rect, corner, corner, fillPaint)
+
+                    fillPaint.color = highlightHull
+                    canvas.drawRect(
+                        x0 + pad * 1.5f,
+                        y0 + pad * 1.5f,
+                        x0 + cellPx - pad * 2.4f,
+                        y0 + pad * 1.5f + cellPx * 0.18f,
+                        fillPaint
+                    )
+                }
+            }
+        }
+
+        // Compact pixel HP pips underneath multi-HP UFOs in Campaign / Endless
+        if (maxHp > 1 && hp > 0) {
+            val pipW = cellPx * 1.4f
+            val pipH = cellPx * 0.6f
+            val gap = cellPx * 0.55f
+            val totalPipsW = maxHp * pipW + (maxHp - 1) * gap
+            val pipStartX = cx - totalPipsW * 0.5f
+            val pipY = startY + totalH + cellPx * 0.9f
+            for (i in 0 until maxHp) {
+                val px = pipStartX + i * (pipW + gap)
+                fillPaint.color = if (i < hp) windowColor else withAlpha(hullColor, 70)
+                rect.set(px, pipY, px + pipW, pipY + pipH)
+                canvas.drawRoundRect(rect, corner * 0.6f, corner * 0.6f, fillPaint)
+            }
         }
     }
 
@@ -772,7 +812,23 @@ class VectorSprites {
     ) {
         val flash = boss.hitFlashTimer > 0f
         val stunned = boss.stunnedTimer > 0f
-        val enraged = boss.phase == 2
+        val enraged = boss.phase >= 2
+        val overdrive = boss.phase >= 3
+
+        // Phase 3 Critical Overdrive outer energy aura
+        if (overdrive && !stunned) {
+            val auraRx = (boss.width * 0.56f + 10f * sin(time * 16f)) * scale
+            val auraRy = (boss.height * 0.62f + 6f * cos(time * 14f)) * scale
+            val auraColor = if (flash) Color.WHITE else 0xFFFFB02EL.toInt()
+            rect.set(cx - auraRx, cy - auraRy, cx + auraRx, cy + auraRy)
+            glowPaint.color = withAlpha(auraColor, 95)
+            glowPaint.strokeWidth = 10f * scale
+            canvas.drawOval(rect, glowPaint)
+            strokePaint.color = withAlpha(0xFFFF3B5C.toInt(), 170)
+            strokePaint.strokeWidth = 1.8f * scale
+            canvas.drawArc(rect, (time * 140f) % 360f, 120f, false, strokePaint)
+            canvas.drawArc(rect, (time * 140f + 180f) % 360f, 120f, false, strokePaint)
+        }
 
         when (boss.archetype) {
             BossArchetype.CYBER_KRAKEN -> drawCyberKrakenBoss(canvas, boss, cx, cy, scale, time, flash, stunned, enraged)
@@ -782,40 +838,83 @@ class VectorSprites {
             BossArchetype.OMEGA_INVADER -> drawOmegaInvaderBoss(canvas, boss, cx, cy, scale, time, flash, stunned, enraged)
         }
 
-        // Protective core shield barrier while turrets are alive
-        if (boss.hasActiveTurretShield) {
-            val shieldRx = boss.width * 0.34f * scale
-            val shieldRy = boss.height * 0.62f * scale
-            val shieldAlpha = (100 + 60 * ((sin(time * 9f) + 1f) * 0.5f)).toInt()
-            rect.set(cx - shieldRx, cy - shieldRy, cx + shieldRx, cy + shieldRy)
-            glowPaint.color = withAlpha(0xFF00F0FF.toInt(), shieldAlpha / 2)
-            glowPaint.strokeWidth = 7f * scale
-            canvas.drawArc(rect, 15f, 150f, false, glowPaint)
-            strokePaint.color = withAlpha(0xFF00F0FF.toInt(), shieldAlpha)
-            strokePaint.strokeWidth = 2.4f * scale
-            canvas.drawArc(rect, 15f, 150f, false, strokePaint)
+        // Attack telegraph charge ring at boss core before signature specials
+        if (boss.attackTelegraphTimer > 0f) {
+            val charge = (boss.attackTelegraphTimer / 0.45f).coerceIn(0f, 1f)
+            val chargeR = (18f + 18f * (1f - charge)) * scale
+            val chargeColor = if (boss.phase >= 3) 0xFFFFE066.toInt() else 0xFFFF3B5C.toInt()
+            fillPaint.color = withAlpha(chargeColor, (110 * charge).toInt())
+            canvas.drawCircle(cx, cy + boss.height * 0.28f * scale, chargeR, fillPaint)
+            strokePaint.color = withAlpha(Color.WHITE, (220 * charge).toInt())
+            strokePaint.strokeWidth = 2.2f * scale
+            canvas.drawCircle(cx, cy + boss.height * 0.28f * scale, chargeR * 0.72f, strokePaint)
         }
 
-        // Draw destructible turrets consistently on top of every boss hull
+        // Protective segmented core shield barrier while turrets are alive
+        if (boss.hasActiveTurretShield) {
+            val shieldRx = boss.width * 0.36f * scale
+            val shieldRy = boss.height * 0.65f * scale
+            val hitBoost = if (boss.shieldPulseTimer > 0f) (boss.shieldPulseTimer / 0.28f).coerceIn(0f, 1f) else 0f
+            val shieldAlpha = (115 + 65 * ((sin(time * 9f) + 1f) * 0.5f) + 75 * hitBoost).toInt().coerceIn(0, 255)
+            val shieldColor = if (hitBoost > 0.25f) blendTowardWhite(0xFF00F0FF.toInt(), hitBoost * 0.65f) else 0xFF00F0FF.toInt()
+            rect.set(cx - shieldRx, cy - shieldRy, cx + shieldRx, cy + shieldRy)
+            glowPaint.color = withAlpha(shieldColor, (shieldAlpha * 0.52f).toInt())
+            glowPaint.strokeWidth = (7f + 4f * hitBoost) * scale
+            canvas.drawArc(rect, 15f, 150f, false, glowPaint)
+            strokePaint.color = withAlpha(shieldColor, shieldAlpha)
+            strokePaint.strokeWidth = (2.6f + 1.2f * hitBoost) * scale
+            for (seg in 0..2) {
+                val startA = 16f + seg * 52f
+                canvas.drawArc(rect, startA, 42f, false, strokePaint)
+            }
+        }
+
+        // Draw destructible turrets & charred sockets consistently on top of every boss hull
         for (t in boss.turrets) {
-            if (!t.isAlive) continue
             val tx = cx + t.offsetX * scale
             val ty = cy + t.offsetY * scale
+            if (!t.isAlive) {
+                fillPaint.color = withAlpha(0xFF141820.toInt(), 210)
+                canvas.drawCircle(tx, ty, 11f * scale, fillPaint)
+                strokePaint.color = withAlpha(0xFFFF4D2E.toInt(), (75 + 45 * sin(time * 8f + t.id)).toInt().coerceIn(20, 140))
+                strokePaint.strokeWidth = 1.6f * scale
+                canvas.drawCircle(tx, ty, 11f * scale, strokePaint)
+                continue
+            }
+
             val tColor = when {
                 t.hitFlash > 0f -> Color.WHITE
+                boss.phase >= 3 -> 0xFFFFB02E.toInt()
                 enraged -> 0xFFFF3B5C.toInt()
                 else -> 0xFFFFE066.toInt()
             }
+            val r = 15.5f * scale
+
+            // Armored gun pod base + downward barrel
             fillPaint.color = withAlpha(tColor, 85)
-            canvas.drawCircle(tx, ty, 15.5f * scale, fillPaint)
+            canvas.drawCircle(tx, ty, r, fillPaint)
             glowPaint.color = withAlpha(tColor, 115)
-            glowPaint.strokeWidth = 6f * scale
-            canvas.drawCircle(tx, ty, 15.5f * scale, glowPaint)
+            glowPaint.strokeWidth = 5.5f * scale
+            canvas.drawCircle(tx, ty, r, glowPaint)
+
+            // Downward turret muzzle barrel
+            fillPaint.color = withAlpha(tColor, 200)
+            rect.set(tx - 3.2f * scale, ty + r * 0.55f, tx + 3.2f * scale, ty + r * 1.22f)
+            canvas.drawRoundRect(rect, 1.5f * scale, 1.5f * scale, fillPaint)
+
+            // Circular HP progress arc
+            val hpFrac = if (t.maxHp > 0) (t.hp.toFloat() / t.maxHp).coerceIn(0f, 1f) else 0f
+            strokePaint.color = withAlpha(tColor, 60)
+            strokePaint.strokeWidth = 2.2f * scale
+            canvas.drawCircle(tx, ty, r, strokePaint)
+
+            rect.set(tx - r, ty - r, tx + r, ty + r)
             strokePaint.color = tColor
-            strokePaint.strokeWidth = 2.4f * scale
-            canvas.drawCircle(tx, ty, 15.5f * scale, strokePaint)
+            strokePaint.strokeWidth = 2.6f * scale
+            canvas.drawArc(rect, -90f, 360f * hpFrac, false, strokePaint)
+
             fillPaint.color = Color.WHITE
-            canvas.drawCircle(tx, ty, 4.5f * scale, fillPaint)
+            canvas.drawCircle(tx, ty, 4.4f * scale, fillPaint)
         }
     }
 
@@ -831,38 +930,60 @@ class VectorSprites {
         enraged: Boolean
     ) {
         val main = bossColor(0xFF2BFF88.toInt(), 0xFF00F0FF.toInt(), flash, stunned, enraged)
-        val accent = 0xFF00F0FF.toInt()
+        val accent = if (boss.phase >= 3) 0xFFFFE066.toInt() else 0xFF00F0FF.toInt()
         val hw = boss.width * 0.48f * scale
         val hh = boss.height * 0.48f * scale
 
-        // 6 animated waving neon tentacles underneath
+        // 6 animated waving neon tentacles with glowing plasma nodes
         for (i in -3..2) {
             val baseX = cx + (i + 0.5f) * (hw * 0.30f)
-            val wave = sin(time * 5.2f + i * 1.1f) * 14f * scale
+            val wave = sin(time * 5.2f + i * 1.1f) * 15f * scale
+            val tipX = baseX - wave * 0.6f
+            val tipY = cy + hh * 1.65f
             path.reset()
             path.moveTo(baseX, cy + hh * 0.35f)
-            path.quadTo(baseX + wave, cy + hh * 1.1f, baseX - wave * 0.6f, cy + hh * 1.65f)
+            path.quadTo(baseX + wave, cy + hh * 1.1f, tipX, tipY)
             glowPaint.color = withAlpha(accent, 95)
             glowPaint.strokeWidth = 8f * scale
             canvas.drawPath(path, glowPaint)
             strokePaint.color = accent
             strokePaint.strokeWidth = 3f * scale
             canvas.drawPath(path, strokePaint)
+
+            fillPaint.color = Color.WHITE
+            canvas.drawCircle(tipX, tipY, 3.2f * scale, fillPaint)
         }
 
-        // Giant domed Kraken head
+        // Giant armored domed Kraken head
         path.reset()
-        path.moveTo(cx, cy - hh * 1.1f)
-        path.cubicTo(cx + hw * 0.95f, cy - hh * 0.95f, cx + hw, cy + hh * 0.2f, cx + hw * 0.72f, cy + hh * 0.65f)
-        path.lineTo(cx - hw * 0.72f, cy + hh * 0.65f)
-        path.cubicTo(cx - hw, cy + hh * 0.2f, cx - hw * 0.95f, cy - hh * 0.95f, cx, cy - hh * 1.1f)
+        path.moveTo(cx, cy - hh * 1.12f)
+        path.cubicTo(cx + hw * 0.96f, cy - hh * 0.96f, cx + hw, cy + hh * 0.22f, cx + hw * 0.72f, cy + hh * 0.66f)
+        path.lineTo(cx - hw * 0.72f, cy + hh * 0.66f)
+        path.cubicTo(cx - hw, cy + hh * 0.22f, cx - hw * 0.96f, cy - hh * 0.96f, cx, cy - hh * 1.12f)
         path.close()
         drawNeonHull(canvas, path, main, scale)
 
-        // Glowing pixel eyes
-        fillPaint.color = Color.WHITE
-        canvas.drawRoundRect(cx - 42f * scale, cy - 12f * scale, cx - 18f * scale, cy + 6f * scale, 4f * scale, 4f * scale, fillPaint)
-        canvas.drawRoundRect(cx + 18f * scale, cy - 12f * scale, cx + 42f * scale, cy + 6f * scale, 4f * scale, 4f * scale, fillPaint)
+        // Inner armored ridge plates
+        strokePaint.color = withAlpha(accent, 155)
+        strokePaint.strokeWidth = 1.8f * scale
+        canvas.drawLine(cx - hw * 0.56f, cy - hh * 0.32f, cx + hw * 0.56f, cy - hh * 0.32f, strokePaint)
+
+        // Space Invaders Squid micro-voxel crest in center
+        drawMicroVoxelMatrix(
+            canvas = canvas,
+            matrix = BOSS_CREST_KRAKEN,
+            cx = cx,
+            cy = cy - 4f * scale,
+            cellPx = 5.4f * scale,
+            color = if (flash) Color.WHITE else accent,
+            glowAlpha = 50,
+            eyeFlash = boss.attackTelegraphTimer > 0f
+        )
+
+        // Lower plasma jaw core
+        val jawPulse = 0.75f + 0.25f * sin(time * 9f)
+        fillPaint.color = withAlpha(accent, (180 * jawPulse).toInt())
+        canvas.drawCircle(cx, cy + hh * 0.48f, 9f * scale, fillPaint)
     }
 
     private fun drawIronScorpionBoss(
@@ -877,41 +998,65 @@ class VectorSprites {
         enraged: Boolean
     ) {
         val main = bossColor(0xFFFFB000.toInt(), 0xFFFF3B5C.toInt(), flash, stunned, enraged)
-        val crimson = 0xFFFF3B5C.toInt()
+        val crimson = if (boss.phase >= 3) 0xFFFFE066.toInt() else 0xFFFF3B5C.toInt()
         val hw = boss.width * 0.5f * scale
         val hh = boss.height * 0.5f * scale
 
-        // Armored central carapace
+        // Armored hexagonal central carapace + inner plate
         path.reset()
-        path.moveTo(cx - hw * 0.52f, cy - hh)
-        path.lineTo(cx + hw * 0.52f, cy - hh)
-        path.lineTo(cx + hw * 0.76f, cy)
-        path.lineTo(cx + hw * 0.42f, cy + hh * 0.88f)
-        path.lineTo(cx - hw * 0.42f, cy + hh * 0.88f)
-        path.lineTo(cx - hw * 0.76f, cy)
+        path.moveTo(cx - hw * 0.54f, cy - hh)
+        path.lineTo(cx + hw * 0.54f, cy - hh)
+        path.lineTo(cx + hw * 0.78f, cy)
+        path.lineTo(cx + hw * 0.44f, cy + hh * 0.88f)
+        path.lineTo(cx - hw * 0.44f, cy + hh * 0.88f)
+        path.lineTo(cx - hw * 0.78f, cy)
         path.close()
         drawNeonHull(canvas, path, main, scale)
 
-        // Articulated pincer arms curving outward & forward
-        val pinch = sin(time * 4f) * 8f * scale
+        // Overhead curved stinger tail & glowing emitter
+        val stingerX = cx + sin(time * 3.5f) * 12f * scale
+        val stingerY = cy - hh * 1.18f
+        strokePaint.color = main
+        strokePaint.strokeWidth = 3.2f * scale
+        canvas.drawLine(cx, cy - hh * 0.75f, stingerX, stingerY, strokePaint)
+        fillPaint.color = if (enraged || boss.attackTelegraphTimer > 0f) Color.WHITE else crimson
+        canvas.drawCircle(stingerX, stingerY, 7f * scale, fillPaint)
+
+        // Articulated dual-jointed pincer arms (clamp sharply during lunge)
+        val lungeClamp = if (boss.lungeTimer > 0f) 18f * scale else 0f
+        val pinch = sin(time * 4.5f) * 8f * scale - lungeClamp
         for (sign in listOf(-1f, 1f)) {
             path.reset()
             path.moveTo(cx + sign * hw * 0.55f, cy - hh * 0.35f)
-            path.lineTo(cx + sign * hw * 1.05f, cy - hh * 0.1f)
+            path.lineTo(cx + sign * hw * 1.06f, cy - hh * 0.1f)
             path.lineTo(cx + sign * hw * 1.08f, cy + hh * 0.95f)
-            path.lineTo(cx + sign * (hw * 0.78f + pinch), cy + hh * 1.25f)
-            path.lineTo(cx + sign * hw * 0.72f, cy + hh * 0.48f)
+            path.lineTo(cx + sign * (hw * 0.76f + pinch), cy + hh * 1.32f)
+            path.lineTo(cx + sign * hw * 0.70f, cy + hh * 0.48f)
             glowPaint.color = withAlpha(crimson, 110)
             glowPaint.strokeWidth = 8.5f * scale
             canvas.drawPath(path, glowPaint)
             strokePaint.color = crimson
             strokePaint.strokeWidth = 3f * scale
             canvas.drawPath(path, strokePaint)
+            fillPaint.color = Color.WHITE
+            canvas.drawCircle(cx + sign * (hw * 0.76f + pinch), cy + hh * 1.32f, 4f * scale, fillPaint)
         }
+
+        // Riveted Space Invaders Crab crest
+        drawMicroVoxelMatrix(
+            canvas = canvas,
+            matrix = BOSS_CREST_SCORPION,
+            cx = cx,
+            cy = cy - 6f * scale,
+            cellPx = 4.6f * scale,
+            color = if (flash) Color.WHITE else crimson,
+            glowAlpha = 45,
+            eyeFlash = boss.attackTelegraphTimer > 0f
+        )
 
         // Laser core lens
         fillPaint.color = if (enraged) Color.WHITE else crimson
-        canvas.drawCircle(cx, cy + 8f * scale, 15f * scale, fillPaint)
+        canvas.drawCircle(cx, cy + 16f * scale, 11f * scale, fillPaint)
     }
 
     private fun drawHydraCarrierBoss(
@@ -930,6 +1075,19 @@ class VectorSprites {
         val hw = boss.width * 0.52f * scale
         val hh = boss.height * 0.48f * scale
 
+        // Twin rear ion thruster flames
+        val flameLen = (14f + 7f * sin(time * 22f)) * scale
+        for (sign in listOf(-1f, 1f)) {
+            fillPaint.color = withAlpha(0xFF00F0FF.toInt(), 150)
+            canvas.drawOval(
+                cx + sign * 34f * scale - 6f * scale,
+                cy - hh * 0.85f - flameLen,
+                cx + sign * 34f * scale + 6f * scale,
+                cy - hh * 0.55f,
+                fillPaint
+            )
+        }
+
         // Sweeping Manta Carrier wings
         path.reset()
         path.moveTo(cx, cy - hh)
@@ -945,14 +1103,32 @@ class VectorSprites {
         path.close()
         drawNeonHull(canvas, path, main, scale)
 
-        // Pulsing honeycomb drone launch bays
+        // Wing energy conduits
+        strokePaint.color = withAlpha(gold, 150)
+        strokePaint.strokeWidth = 2f * scale
+        canvas.drawLine(cx - hw * 0.82f, cy + 4f * scale, cx - 28f * scale, cy - 8f * scale, strokePaint)
+        canvas.drawLine(cx + hw * 0.82f, cy + 4f * scale, cx + 28f * scale, cy - 8f * scale, strokePaint)
+
+        // Space Invaders voxel bridge crest
+        drawMicroVoxelMatrix(
+            canvas = canvas,
+            matrix = BOSS_CREST_HYDRA,
+            cx = cx,
+            cy = cy - 12f * scale,
+            cellPx = 4.2f * scale,
+            color = if (flash) Color.WHITE else gold,
+            glowAlpha = 45,
+            eyeFlash = boss.attackTelegraphTimer > 0f
+        )
+
+        // Pulsing drone launch bays
         val pulse = 0.7f + 0.3f * sin(time * 7f)
         for (ox in listOf(-46f, 0f, 46f)) {
             fillPaint.color = withAlpha(gold, (150 * pulse).toInt())
-            canvas.drawCircle(cx + ox * scale, cy - 4f * scale, 10f * scale, fillPaint)
+            canvas.drawCircle(cx + ox * scale, cy + 12f * scale, 9.5f * scale, fillPaint)
             strokePaint.color = gold
             strokePaint.strokeWidth = 2f * scale
-            canvas.drawCircle(cx + ox * scale, cy - 4f * scale, 10f * scale, strokePaint)
+            canvas.drawCircle(cx + ox * scale, cy + 12f * scale, 9.5f * scale, strokePaint)
         }
     }
 
@@ -968,18 +1144,36 @@ class VectorSprites {
         enraged: Boolean
     ) {
         val main = bossColor(0xFFC75BFF.toInt(), 0xFF00F0FF.toInt(), flash, stunned, enraged)
-        val cyan = 0xFF00F0FF.toInt()
+        val cyan = if (boss.phase >= 3) 0xFFFFE066.toInt() else 0xFF00F0FF.toInt()
         val hw = boss.width * 0.46f * scale
         val hh = boss.height * 0.52f * scale
 
         // Counter-rotating concentric glitch rings
-        val rOuter = 44f * scale
+        val rOuter = 48f * scale
+        val rInner = 34f * scale
         val startA = (time * 95f) % 360f
         rect.set(cx - rOuter, cy - rOuter, cx + rOuter, cy + rOuter)
         strokePaint.color = cyan
         strokePaint.strokeWidth = 2.6f * scale
         canvas.drawArc(rect, startA, 110f, false, strokePaint)
         canvas.drawArc(rect, startA + 180f, 110f, false, strokePaint)
+
+        rect.set(cx - rInner, cy - rInner, cx + rInner, cy + rInner)
+        strokePaint.color = main
+        strokePaint.strokeWidth = 2f * scale
+        canvas.drawArc(rect, -startA * 1.4f, 95f, false, strokePaint)
+        canvas.drawArc(rect, -startA * 1.4f + 180f, 95f, false, strokePaint)
+
+        // Floating detached oscillating wing shards
+        val drift = sin(time * 5.8f) * 8f * scale
+        for (sign in listOf(-1f, 1f)) {
+            path.reset()
+            path.moveTo(cx + sign * (hw * 1.05f + drift), cy - 16f * scale)
+            path.lineTo(cx + sign * (hw * 1.24f + drift), cy + 6f * scale)
+            path.lineTo(cx + sign * (hw * 1.00f + drift), cy + 28f * scale)
+            path.close()
+            drawNeonHull(canvas, path, cyan, scale)
+        }
 
         // Sharp crystalline diamond prism
         path.reset()
@@ -992,12 +1186,20 @@ class VectorSprites {
         path.close()
         drawNeonHull(canvas, path, main, scale)
 
-        // Glowing energy eye core
+        // Space Invaders Phantom voxel crest + singularity eye
+        drawMicroVoxelMatrix(
+            canvas = canvas,
+            matrix = BOSS_CREST_PHANTOM,
+            cx = cx,
+            cy = cy - 4f * scale,
+            cellPx = 4.5f * scale,
+            color = if (flash) Color.WHITE else cyan,
+            glowAlpha = 52,
+            eyeFlash = boss.attackTelegraphTimer > 0f
+        )
+
         fillPaint.color = Color.WHITE
-        canvas.drawCircle(cx, cy, 12f * scale, fillPaint)
-        strokePaint.color = cyan
-        strokePaint.strokeWidth = 2.5f * scale
-        canvas.drawCircle(cx, cy, 20f * scale, strokePaint)
+        canvas.drawCircle(cx, cy + 4f * scale, 9f * scale, fillPaint)
     }
 
     private fun drawOmegaInvaderBoss(
@@ -1033,16 +1235,35 @@ class VectorSprites {
         path.close()
         drawNeonHull(canvas, path, main, scale)
 
-        // Multi-ring sovereign core
-        val pulse = 1f + 0.12f * sin(time * 10f)
-        fillPaint.color = Color.WHITE
-        canvas.drawCircle(cx, cy, 14f * scale, fillPaint)
+        // Glowing shoulder armor pauldrons
         strokePaint.color = gold
-        strokePaint.strokeWidth = 3f * scale
-        canvas.drawCircle(cx, cy, 24f * scale * pulse, strokePaint)
+        strokePaint.strokeWidth = 2.4f * scale
+        canvas.drawLine(cx - hw * 0.86f, cy - hh * 0.15f, cx - hw * 0.42f, cy - hh * 0.38f, strokePaint)
+        canvas.drawLine(cx + hw * 0.86f, cy - hh * 0.15f, cx + hw * 0.42f, cy - hh * 0.38f, strokePaint)
+
+        // Iconic Space Invaders Sovereign Boss voxel visage
+        drawMicroVoxelMatrix(
+            canvas = canvas,
+            matrix = BOSS_CREST_OMEGA,
+            cx = cx,
+            cy = cy - 4f * scale,
+            cellPx = 5.4f * scale,
+            color = if (flash) Color.WHITE else gold,
+            glowAlpha = 55,
+            eyeFlash = boss.attackTelegraphTimer > 0f
+        )
+
+        // Triple-ring sovereign core
+        val pulse = 1f + 0.12f * sin(time * 10f)
+        val rot = (time * 75f) % 360f
+        strokePaint.color = gold
+        strokePaint.strokeWidth = 2.8f * scale
+        canvas.drawCircle(cx, cy + 4f * scale, 22f * scale * pulse, strokePaint)
+        rect.set(cx - 34f * scale, cy + 4f * scale - 34f * scale, cx + 34f * scale, cy + 4f * scale + 34f * scale)
         strokePaint.color = cyan
         strokePaint.strokeWidth = 2.2f * scale
-        canvas.drawCircle(cx, cy, 34f * scale, strokePaint)
+        canvas.drawArc(rect, rot, 105f, false, strokePaint)
+        canvas.drawArc(rect, rot + 180f, 105f, false, strokePaint)
     }
 
     private fun bossColor(
@@ -1176,7 +1397,7 @@ class VectorSprites {
             ".....######.....",
             "...##########...",
             "..############..",
-            ".##.##.##.##.##.",
+            ".##W##W##W##W##.",
             "################",
             "..###..##..###..",
             "...#........#..."
@@ -1249,6 +1470,42 @@ class VectorSprites {
             "..#####..",
             ".##...##.",
             "#.......#"
+        )
+        private val BOSS_CREST_KRAKEN = arrayOf(
+            "...##...",
+            "..####..",
+            ".######.",
+            "##E##E##",
+            "########",
+            "..#..#.."
+        )
+        private val BOSS_CREST_SCORPION = arrayOf(
+            "..#.....#..",
+            "...#...#...",
+            "..#######..",
+            ".##E###E##.",
+            "###########"
+        )
+        private val BOSS_CREST_HYDRA = arrayOf(
+            "....####....",
+            ".##########.",
+            "###E####E###",
+            "..###..###.."
+        )
+        private val BOSS_CREST_PHANTOM = arrayOf(
+            "...###...",
+            ".#######.",
+            "##E###E##",
+            ".#######.",
+            "...###..."
+        )
+        private val BOSS_CREST_OMEGA = arrayOf(
+            "..#...#...#..",
+            "..#########..",
+            ".###########.",
+            "##E#######E##",
+            "#############",
+            "..###...###.."
         )
     }
 }

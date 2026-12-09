@@ -443,18 +443,37 @@ class GameRenderer {
         when (b.laserState) {
             BossLaserState.TELEGRAPH -> {
                 val lx = b.laserTargetX * tf.scaleX
-                val alpha = (95 + 135 * ((sin(time * 28f) + 1f) * 0.5f)).toInt()
+                val pulse = (sin(time * 28f) + 1f) * 0.5f
+                val alpha = (95 + 135 * pulse).toInt()
+                val emitterY = by + 22f * tf.spriteScale
+                laserPaint.color = VectorSprites.withAlpha(dangerColor, 180)
+                canvas.drawCircle(bx, emitterY, (11f + 5f * pulse) * tf.spriteScale, laserPaint)
+                laserPaint.color = Color.WHITE
+                canvas.drawCircle(bx, emitterY, 4.5f * tf.spriteScale, laserPaint)
                 gridPaint.color = VectorSprites.withAlpha(dangerColor, alpha)
                 gridPaint.strokeWidth = 3.2f * tf.spriteScale
-                canvas.drawLine(bx, by + 20f * tf.spriteScale, lx, tf.heightPx, gridPaint)
+                canvas.drawLine(bx, emitterY, lx, tf.heightPx, gridPaint)
+                gridPaint.color = VectorSprites.withAlpha(0xFFFFE066.toInt(), (110 + 120 * pulse).toInt())
+                gridPaint.strokeWidth = 2.2f * tf.spriteScale
+                canvas.drawCircle(lx, tf.heightPx - 14f * tf.spriteScale, (16f + 6f * pulse) * tf.spriteScale, gridPaint)
             }
             BossLaserState.FIRING -> {
                 val lx = b.laserX * tf.scaleX
-                val halfW = 16f * tf.spriteScale
-                laserPaint.color = VectorSprites.withAlpha(dangerColor, 150)
-                canvas.drawRect(lx - halfW * 1.5f, by, lx + halfW * 1.5f, tf.heightPx, laserPaint)
+                val halfW = (16f + 3f * sin(time * 36f)) * tf.spriteScale
+                laserPaint.color = VectorSprites.withAlpha(dangerColor, 155)
+                canvas.drawRect(lx - halfW * 1.7f, by, lx + halfW * 1.7f, tf.heightPx, laserPaint)
+                laserPaint.color = VectorSprites.withAlpha(0xFFFFE066.toInt(), 185)
+                canvas.drawRect(lx - halfW * 0.9f, by, lx + halfW * 0.9f, tf.heightPx, laserPaint)
                 laserPaint.color = Color.WHITE
-                canvas.drawRect(lx - halfW * 0.45f, by, lx + halfW * 0.45f, tf.heightPx, laserPaint)
+                canvas.drawRect(lx - halfW * 0.42f, by, lx + halfW * 0.42f, tf.heightPx, laserPaint)
+                laserPaint.color = VectorSprites.withAlpha(dangerColor, 180)
+                canvas.drawOval(
+                    lx - halfW * 2.2f,
+                    tf.heightPx - 24f * tf.spriteScale,
+                    lx + halfW * 2.2f,
+                    tf.heightPx,
+                    laserPaint
+                )
             }
             BossLaserState.IDLE -> Unit
         }

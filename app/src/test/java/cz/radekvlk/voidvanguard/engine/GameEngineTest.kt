@@ -309,4 +309,81 @@ class GameEngineTest {
         assertTrue(easyBoss.totalMaxHp < normalBoss.totalMaxHp)
         assertTrue(normalBoss.totalMaxHp < hardBoss.totalMaxHp)
     }
+
+    @Test
+    fun `iron scorpion executes pincer lunge and crossfire salvo`() {
+        val engine = GameEngine(Random(21))
+        engine.startRun(GameMode.CAMPAIGN, 2, PlayerProfile(autoFireEnabled = false))
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        val scorpion = engine.boss!!
+        assertEquals(BossArchetype.IRON_SCORPION, scorpion.archetype)
+        scorpion.specialTimer = 0.01f
+        engine.step(0.02f, PlayerInput())
+
+        assertTrue(scorpion.lungeTimer > 0f)
+        assertTrue(engine.projectiles.count { !it.fromPlayer } >= 4)
+        assertTrue(engine.projectiles.any { !it.fromPlayer && it.kind == ProjectileKind.ENEMY_HEAVY })
+    }
+
+    @Test
+    fun `omega invader fires spiral halo in phase 1 and escalates through phase 2 and phase 3`() {
+        val engine = GameEngine(Random(22))
+        engine.startRun(GameMode.CAMPAIGN, 5, PlayerProfile(autoFireEnabled = false))
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        val omega = engine.boss!!
+        assertEquals(BossArchetype.OMEGA_INVADER, omega.archetype)
+        assertEquals(1, omega.phase)
+
+        omega.specialTimer = 0.01f
+        engine.step(0.02f, PlayerInput())
+        assertTrue(engine.projectiles.count { !it.fromPlayer && it.kind == ProjectileKind.BOSS_ORB } >= 4)
+
+        // Drop total HP below 60% -> Phase 2
+        omega.turrets.forEach { it.hp = 0 }
+        omega.coreHp = (omega.totalMaxHp * 0.50f).toInt().coerceAtLeast(1)
+        engine.step(0.016f, PlayerInput())
+        assertEquals(2, omega.phase)
+
+        // Drop total HP below 28% -> Phase 3
+        omega.coreHp = (omega.totalMaxHp * 0.20f).toInt().coerceAtLeast(1)
+        engine.step(0.016f, PlayerInput())
+        assertEquals(3, omega.phase)
+    }
+
+    @Test
+    fun `destroying boss turret drops tactical powerup`() {
+        val engine = GameEngine(Random(23))
+        engine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false))
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        val b = engine.boss!!
+        val targetTurret = b.turrets.first()
+        targetTurret.hp = 1
+        engine.powerUps.clear()
+
+        engine.projectiles += Projectile(
+            x = b.x + targetTurret.offsetX,
+            y = b.y + targetTurret.offsetY,
+            vx = 0f,
+            vy = -10f,
+            fromPlayer = true,
+            kind = ProjectileKind.PLAYER_PLASMA,
+            damage = 2
+        )
+        engine.step(0.016f, PlayerInput())
+
+        assertEquals(0, targetTurret.hp)
+        assertTrue(engine.powerUps.isNotEmpty())
+    }
 }
