@@ -149,4 +149,56 @@ class Classic1978ModeTest {
         assertEquals(GamePhase.GAME_OVER, engine.phase)
         assertEquals(0, engine.player.lives)
     }
+
+    @Test
+    fun `classic 1978 player hit with multiple active projectiles does not throw and clears lower enemy shots`() {
+        val engine = GameEngine(Random(77))
+        engine.startRun(GameMode.CLASSIC_1978, 1, PlayerProfile(autoFireEnabled = false, difficulty = DifficultyLevel.NORMAL))
+        val startingLives = engine.player.lives
+        engine.player.invulnTimer = 0f
+
+        // Index 0: hits player inside updateProjectiles loop
+        engine.projectiles += Projectile(
+            x = engine.player.x,
+            y = engine.player.y,
+            vx = 0f,
+            vy = 10f,
+            fromPlayer = false,
+            kind = ProjectileKind.ENEMY_ROLLING
+        )
+        // Index 1: another lower enemy shot that must be cleared cleanly via deferred mutation
+        engine.projectiles += Projectile(
+            x = 200f,
+            y = WorldCoords.BUNKER_Y + 20f,
+            vx = 0f,
+            vy = 10f,
+            fromPlayer = false,
+            kind = ProjectileKind.ENEMY_PLUNGER
+        )
+        // Index 2: upper enemy shot above bunker clearing threshold -> stays active
+        engine.projectiles += Projectile(
+            x = 300f,
+            y = WorldCoords.BUNKER_Y - 120f,
+            vx = 0f,
+            vy = 10f,
+            fromPlayer = false,
+            kind = ProjectileKind.ENEMY_SQUIGGLY
+        )
+        // Index 3: player laser -> stays active
+        engine.projectiles += Projectile(
+            x = 700f,
+            y = 400f,
+            vx = 0f,
+            vy = -10f,
+            fromPlayer = true,
+            kind = ProjectileKind.PLAYER_CLASSIC_LASER
+        )
+
+        engine.step(0.016f, PlayerInput())
+
+        assertEquals(startingLives - 1, engine.player.lives)
+        assertTrue(engine.projectiles.none { !it.fromPlayer && it.y > WorldCoords.BUNKER_Y - 40f })
+        assertTrue(engine.projectiles.any { !it.fromPlayer && it.kind == ProjectileKind.ENEMY_SQUIGGLY })
+        assertTrue(engine.projectiles.any { it.fromPlayer && it.kind == ProjectileKind.PLAYER_CLASSIC_LASER })
+    }
 }

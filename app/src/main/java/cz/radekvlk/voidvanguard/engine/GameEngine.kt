@@ -84,6 +84,7 @@ class GameEngine(
     private var pendingNextWave = false
     private var pendingEnemiesToAdd = mutableListOf<Enemy>()
     private var pendingClearEnemyProjectiles = false
+    private var pendingClearLowerEnemyProjectiles = false
     private var pendingClearBossDrones = false
     private var classicShotsFired = 0
     private var bonusLifeAwarded = false
@@ -118,6 +119,7 @@ class GameEngine(
         waveTransitionTimer = 0f
         pendingEnemiesToAdd.clear()
         pendingClearEnemyProjectiles = false
+        pendingClearLowerEnemyProjectiles = false
         pendingClearBossDrones = false
         classicShotsFired = 0
         bonusLifeAwarded = false
@@ -1817,6 +1819,10 @@ class GameEngine(
             pendingClearEnemyProjectiles = false
             projectiles.removeAll { !it.fromPlayer }
         }
+        if (pendingClearLowerEnemyProjectiles) {
+            pendingClearLowerEnemyProjectiles = false
+            projectiles.removeAll { !it.fromPlayer && it.y > WorldCoords.BUNKER_Y - 40f }
+        }
     }
 
     private fun updatePowerUps(dt: Float) {
@@ -1904,7 +1910,7 @@ class GameEngine(
         explosions += PixelExplosion(player.x, player.y, 0.45f, 0.45f, 0xFF38FF9CL, isPlayer = true)
         spawnBurst(player.x, player.y, 20, profile.selectedTheme.dangerNeonArgb, 260f)
         if (mode == GameMode.CLASSIC_1978) {
-            projectiles.removeAll { !it.fromPlayer && it.y > WorldCoords.BUNKER_Y - 40f }
+            pendingClearLowerEnemyProjectiles = true
             shockwaves += Shockwave(
                 x = player.x,
                 y = player.y,

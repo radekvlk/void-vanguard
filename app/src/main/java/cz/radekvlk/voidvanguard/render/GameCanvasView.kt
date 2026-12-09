@@ -108,10 +108,7 @@ class GameCanvasView(
     }
 
     override fun doFrame(frameTimeNanos: Long) {
-        if (!runningLoop || !isAttachedToWindow || windowVisibility != View.VISIBLE) {
-            stopLoop()
-            return
-        }
+        if (!runningLoop) return
 
         val dt = if (lastFrameNanos == 0L) {
             1f / 120f

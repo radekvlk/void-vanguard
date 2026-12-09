@@ -293,7 +293,6 @@ class GameRenderer {
             if (needsRebake) {
                 var bmp = cache.bitmap
                 if (bmp == null || bmp.isRecycled || bmp.width != bmpW || bmp.height != bmpH) {
-                    bmp?.recycle()
                     bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
                     cache.bitmap = bmp
                 } else {

@@ -39,11 +39,7 @@ class VectorSprites {
 
     private val spriteCache = object : LinkedHashMap<VoxelSpriteKey, Bitmap>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<VoxelSpriteKey, Bitmap>?): Boolean {
-            if (size > MAX_SPRITE_CACHE_ENTRIES) {
-                eldest?.value?.recycle()
-                return true
-            }
-            return false
+            return size > MAX_SPRITE_CACHE_ENTRIES
         }
     }
 
@@ -431,8 +427,9 @@ class VectorSprites {
                 cx = cx,
                 cy = cy,
                 cellPx = 3.8f * scale,
-                color = withAlpha(color, alpha),
-                glowAlpha = (70 * (1f - progress)).toInt()
+                color = color,
+                glowAlpha = 55,
+                drawAlpha = alpha
             )
             return
         }
@@ -534,7 +531,8 @@ class VectorSprites {
         cellPx: Float,
         color: Int,
         glowAlpha: Int,
-        eyeFlash: Boolean = false
+        eyeFlash: Boolean = false,
+        drawAlpha: Int = 255
     ) {
         val cellHalfPx = (cellPx * 2f).roundToInt().coerceAtLeast(2)
         val qCell = cellHalfPx * 0.5f
@@ -567,7 +565,9 @@ class VectorSprites {
             )
             spriteCache[key] = bmp
         }
+        bitmapPaint.alpha = drawAlpha.coerceIn(0, 255)
         canvas.drawBitmap(bmp, cx - bmp.width * 0.5f, cy - bmp.height * 0.5f, bitmapPaint)
+        bitmapPaint.alpha = 255
     }
 
     private fun renderMicroVoxelMatrixRaw(
