@@ -1,5 +1,6 @@
 package cz.radekvlk.voidvanguard.engine
 
+import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.GameMode
 
 data class SectorDefinition(
@@ -91,22 +92,23 @@ object WaveDirector {
         sectorNumber: Int,
         waveInSector: Int,
         totalWaveNumber: Int,
+        difficulty: DifficultyLevel = DifficultyLevel.NORMAL,
         nextId: () -> Int
     ): WaveSpawn {
         val sector = sectorFor(sectorNumber)
         val endlessCycle = if (mode == GameMode.ENDLESS) ((totalWaveNumber - 1) / (5 * WAVES_PER_LEVEL)) else 0
-        val speedScale = 1f + (waveInSector - 1) * 0.11f + endlessCycle * 0.16f
-        val fireScale = (1f - (waveInSector - 1) * 0.08f - endlessCycle * 0.08f).coerceAtLeast(0.42f)
+        val speedScale = (1f + (waveInSector - 1) * 0.11f + endlessCycle * 0.16f) * difficulty.enemySpeedMult
+        val fireScale = ((1f - (waveInSector - 1) * 0.08f - endlessCycle * 0.08f).coerceAtLeast(0.42f)) * difficulty.enemyFireIntervalMult
 
         if (waveInSector == WAVES_PER_LEVEL) {
-            val boss = buildBoss(sector, endlessCycle)
+            val boss = buildBoss(sector, endlessCycle, difficulty)
             return WaveSpawn(
                 sector = sector,
                 waveInSector = waveInSector,
                 totalWave = totalWaveNumber,
                 enemies = emptyList(),
                 boss = boss,
-                marchSpeed = sector.baseMarchSpeed,
+                marchSpeed = sector.baseMarchSpeed * difficulty.enemySpeedMult,
                 enemyFireInterval = sector.baseFireInterval * fireScale,
                 diveInterval = 999f
             )
@@ -135,7 +137,8 @@ object WaveDirector {
                 val ey = WorldCoords.FORMATION_START_Y + r * spacingY
                 val levelHpBonus = if (sectorNumber >= 2 && r == 0) 1 else 0
                 val hp = type.baseHp + levelHpBonus + if (endlessCycle > 0 && r <= 1) 1 else 0
-                val shieldHp = if (type == EnemyType.AEGIS) 3 + endlessCycle else 0
+                val aegisBase = if (difficulty == DifficultyLevel.EASY) 2 else 3
+                val shieldHp = if (type == EnemyType.AEGIS) aegisBase + endlessCycle else 0
                 enemies += Enemy(
                     id = nextId(),
                     type = type,
@@ -206,10 +209,14 @@ object WaveDirector {
         }
     }
 
-    private fun buildBoss(sector: SectorDefinition, endlessCycle: Int): Boss {
-        val scale = 1f + (sector.number - 1) * 0.36f + endlessCycle * 0.55f
-        val coreHp = (88 * scale).toInt()
-        val turretHp = (26 * scale).toInt()
+    private fun buildBoss(
+        sector: SectorDefinition,
+        endlessCycle: Int,
+        difficulty: DifficultyLevel
+    ): Boss {
+        val scale = (1f + (sector.number - 1) * 0.36f + endlessCycle * 0.55f) * difficulty.bossHpMult
+        val coreHp = (88 * scale).toInt().coerceAtLeast(40)
+        val turretHp = (26 * scale).toInt().coerceAtLeast(12)
 
         val turrets = when (sector.bossArchetype) {
             BossArchetype.CYBER_KRAKEN -> mutableListOf(

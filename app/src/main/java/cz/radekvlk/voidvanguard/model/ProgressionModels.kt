@@ -62,6 +62,7 @@ data class PlayerProfile(
     val unlockedChassis: Set<ShipChassis> = setOf(ShipChassis.VANGUARD),
     val selectedTheme: VisualTheme = VisualTheme.CYBER_CYAN,
     val upgrades: UpgradeLevels = UpgradeLevels(),
+    val difficulty: DifficultyLevel = DifficultyLevel.NORMAL,
     val autoFireEnabled: Boolean = true,
     val leftThumbMove: Boolean = false,
     val controlLayoutMode: ControlLayoutMode = ControlLayoutMode.FULL_BLEED,

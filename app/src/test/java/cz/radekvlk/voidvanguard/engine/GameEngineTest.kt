@@ -1,5 +1,6 @@
 package cz.radekvlk.voidvanguard.engine
 
+import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.model.PlayerProfile
@@ -212,36 +213,48 @@ class GameEngineTest {
     }
 
     @Test
-    fun `normal player plasma is blocked by own bunker while railgun pierces through`() {
-        val engine = GameEngine(Random(15))
-        engine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false))
-        val bunker = engine.bunkers.first()
+    fun `hard blocks normal plasma at own bunker while normal lets plasma pass and railgun always pierces`() {
+        val normalEngine = GameEngine(Random(14))
+        normalEngine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false, difficulty = DifficultyLevel.NORMAL))
+        val normalBunker = normalEngine.bunkers.first()
+        val normalInitialHp = normalBunker.cells.sum()
+        normalEngine.projectiles += Projectile(
+            x = normalBunker.centerX, y = normalBunker.centerY + 8f, vx = 0f, vy = -800f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 1
+        )
+        normalEngine.step(0.016f, PlayerInput())
+        assertEquals(normalInitialHp, normalBunker.cells.sum())
+        assertTrue(normalEngine.projectiles.any { it.kind == ProjectileKind.PLAYER_PLASMA })
+
+        val hardEngine = GameEngine(Random(15))
+        hardEngine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false, difficulty = DifficultyLevel.HARD))
+        val bunker = hardEngine.bunkers.first()
         val initialHpSum = bunker.cells.sum()
 
-        engine.projectiles += Projectile(
+        hardEngine.projectiles += Projectile(
             x = bunker.centerX, y = bunker.centerY + 8f, vx = 0f, vy = -800f,
             fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 1
         )
-        engine.step(0.016f, PlayerInput())
+        hardEngine.step(0.016f, PlayerInput())
 
         assertTrue(bunker.cells.sum() < initialHpSum)
-        assertTrue(engine.projectiles.none { it.kind == ProjectileKind.PLAYER_PLASMA })
+        assertTrue(hardEngine.projectiles.none { it.kind == ProjectileKind.PLAYER_PLASMA })
 
         val afterPlasmaHpSum = bunker.cells.sum()
-        engine.projectiles += Projectile(
+        hardEngine.projectiles += Projectile(
             x = bunker.centerX, y = bunker.centerY + 8f, vx = 0f, vy = -800f,
             fromPlayer = true, kind = ProjectileKind.PLAYER_RAILGUN, damage = 2, pierceRemaining = 4
         )
-        engine.step(0.016f, PlayerInput())
+        hardEngine.step(0.016f, PlayerInput())
 
         assertEquals(afterPlasmaHpSum, bunker.cells.sum())
-        assertTrue(engine.projectiles.any { it.kind == ProjectileKind.PLAYER_RAILGUN })
+        assertTrue(hardEngine.projectiles.any { it.kind == ProjectileKind.PLAYER_RAILGUN })
     }
 
     @Test
     fun `boss turret shield absorbs hits until turrets are destroyed and kraken fires tentacle wave`() {
         val engine = GameEngine(Random(16))
-        engine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false))
+        engine.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(autoFireEnabled = false, difficulty = DifficultyLevel.HARD))
         for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
             engine.enemies.clear()
             engine.step(0.016f, PlayerInput())
@@ -252,7 +265,7 @@ class GameEngineTest {
         assertTrue(kraken.hasActiveTurretShield)
 
         val startCore = kraken.coreHp
-        // First 2 hits against shielded core are absorbed while turrets live
+        // First 2 hits against shielded core are absorbed on HARD while turrets live
         repeat(2) {
             engine.projectiles += Projectile(
                 x = kraken.x, y = kraken.y, vx = 0f, vy = -10f,
@@ -276,5 +289,24 @@ class GameEngineTest {
         )
         engine.step(0.016f, PlayerInput())
         assertEquals(startCore - 2, kraken.coreHp)
+    }
+
+    @Test
+    fun `difficulty levels scale starting lives and boss hp`() {
+        val easy = GameEngine(Random(20))
+        easy.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(difficulty = DifficultyLevel.EASY))
+        val normal = GameEngine(Random(20))
+        normal.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(difficulty = DifficultyLevel.NORMAL))
+        val hard = GameEngine(Random(20))
+        hard.startRun(GameMode.CAMPAIGN, 1, PlayerProfile(difficulty = DifficultyLevel.HARD))
+
+        assertTrue(easy.player.lives > normal.player.lives)
+
+        val easyBoss = WaveDirector.buildWave(GameMode.CAMPAIGN, 1, 4, 4, DifficultyLevel.EASY) { 1 }.boss!!
+        val normalBoss = WaveDirector.buildWave(GameMode.CAMPAIGN, 1, 4, 4, DifficultyLevel.NORMAL) { 1 }.boss!!
+        val hardBoss = WaveDirector.buildWave(GameMode.CAMPAIGN, 1, 4, 4, DifficultyLevel.HARD) { 1 }.boss!!
+
+        assertTrue(easyBoss.totalMaxHp < normalBoss.totalMaxHp)
+        assertTrue(normalBoss.totalMaxHp < hardBoss.totalMaxHp)
     }
 }

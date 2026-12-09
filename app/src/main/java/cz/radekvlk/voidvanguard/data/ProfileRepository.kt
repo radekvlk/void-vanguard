@@ -3,6 +3,7 @@ package cz.radekvlk.voidvanguard.data
 import android.content.Context
 import android.content.SharedPreferences
 import cz.radekvlk.voidvanguard.model.ControlLayoutMode
+import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.PlayerProfile
 import cz.radekvlk.voidvanguard.model.ShipChassis
@@ -40,6 +41,10 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             ?.let { runCatching { ControlLayoutMode.valueOf(it) }.getOrNull() }
             ?: ControlLayoutMode.FULL_BLEED
 
+        val difficulty = prefs.getString(KEY_DIFFICULTY, DifficultyLevel.NORMAL.name)
+            ?.let { runCatching { DifficultyLevel.valueOf(it) }.getOrNull() }
+            ?: DifficultyLevel.NORMAL
+
         return PlayerProfile(
             starCores = prefs.getInt(KEY_STAR_CORES, 0).coerceAtLeast(0),
             campaignBestScore = prefs.getInt(KEY_CAMPAIGN_BEST, 0).coerceAtLeast(0),
@@ -56,6 +61,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
                 bunkerArmor = prefs.getInt(KEY_UPG_BUNKER, 0).coerceIn(0, 5),
                 coreMagnet = prefs.getInt(KEY_UPG_MAGNET, 0).coerceIn(0, 5)
             ),
+            difficulty = difficulty,
             autoFireEnabled = prefs.getBoolean(KEY_AUTO_FIRE, true),
             leftThumbMove = prefs.getBoolean(KEY_LEFT_THUMB_MOVE, false),
             controlLayoutMode = layoutMode,
@@ -81,6 +87,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             .putInt(KEY_UPG_EMP, profile.upgrades.empCharge)
             .putInt(KEY_UPG_BUNKER, profile.upgrades.bunkerArmor)
             .putInt(KEY_UPG_MAGNET, profile.upgrades.coreMagnet)
+            .putString(KEY_DIFFICULTY, profile.difficulty.name)
             .putBoolean(KEY_AUTO_FIRE, profile.autoFireEnabled)
             .putBoolean(KEY_LEFT_THUMB_MOVE, profile.leftThumbMove)
             .putString(KEY_CONTROL_LAYOUT, profile.controlLayoutMode.name)
@@ -106,6 +113,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
         private const val KEY_UPG_EMP = "upg_emp"
         private const val KEY_UPG_BUNKER = "upg_bunker"
         private const val KEY_UPG_MAGNET = "upg_magnet"
+        private const val KEY_DIFFICULTY = "difficulty"
         private const val KEY_AUTO_FIRE = "auto_fire"
         private const val KEY_LEFT_THUMB_MOVE = "left_thumb_move"
         private const val KEY_CONTROL_LAYOUT = "control_layout"

@@ -127,7 +127,8 @@ class GameEngine(
         soundQueue.clear()
         hapticQueue.clear()
 
-        val baseLives = 3 + playerProfile.selectedChassis.bonusLives + playerProfile.upgrades.bonusLives()
+        val baseLives = 3 + playerProfile.selectedChassis.bonusLives +
+            playerProfile.upgrades.bonusLives() + playerProfile.difficulty.bonusLives
         player.apply {
             x = WorldCoords.WORLD_W * 0.5f
             vx = 0f
@@ -222,7 +223,8 @@ class GameEngine(
             weaponTimerFraction = if (player.weapon == WeaponType.TWIN_PLASMA) {
                 0f
             } else {
-                (player.weaponTimer / player.weaponMaxDuration).coerceIn(0f, 1f)
+                val maxDur = (player.weaponMaxDuration * profile.difficulty.weaponDurationMult).coerceAtLeast(1f)
+                (player.weaponTimer / maxDur).coerceIn(0f, 1f)
             },
             wingmanActive = player.wingmanTimer > 0f,
             bossActive = activeBoss != null,
@@ -295,6 +297,7 @@ class GameEngine(
             sectorNumber = sector,
             waveInSector = waveInSector,
             totalWaveNumber = totalWave,
+            difficulty = profile.difficulty,
             nextId = { ++entityIdSeq }
         )
         sectorName = spawn.sector.name
@@ -402,6 +405,7 @@ class GameEngine(
 
     private fun firePlayerWeapon() {
         val rateBoost = player.chassis.fireRateMultiplier * profile.upgrades.fireRateMultiplier()
+        val cdMult = profile.difficulty.playerFireCooldownMult
         when (player.weapon) {
             WeaponType.TWIN_PLASMA -> {
                 projectiles += Projectile(
@@ -409,7 +413,7 @@ class GameEngine(
                     vx = 0f, vy = -980f,
                     fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 1, radius = 5f
                 )
-                player.fireCooldown = 0.24f / rateBoost
+                player.fireCooldown = (0.24f * cdMult) / rateBoost
                 emitSound(SoundEvent.FIRE_PLASMA)
             }
             WeaponType.SPREAD_VULCAN -> {
@@ -421,7 +425,7 @@ class GameEngine(
                         fromPlayer = true, kind = ProjectileKind.PLAYER_SPREAD, damage = 1, radius = 4.5f
                     )
                 }
-                player.fireCooldown = 0.25f / rateBoost
+                player.fireCooldown = (0.25f * cdMult) / rateBoost
                 emitSound(SoundEvent.FIRE_SPREAD)
             }
             WeaponType.PIERCING_RAILGUN -> {
@@ -431,7 +435,7 @@ class GameEngine(
                     fromPlayer = true, kind = ProjectileKind.PLAYER_RAILGUN,
                     damage = 2, radius = 7f, pierceRemaining = 4
                 )
-                player.fireCooldown = 0.42f / rateBoost
+                player.fireCooldown = (0.42f * cdMult) / rateBoost
                 emitSound(SoundEvent.FIRE_RAILGUN)
             }
             WeaponType.HOMING_MISSILES -> {
@@ -445,7 +449,7 @@ class GameEngine(
                     vx = 90f, vy = -660f,
                     fromPlayer = true, kind = ProjectileKind.PLAYER_MISSILE, damage = 1, radius = 6f
                 )
-                player.fireCooldown = 0.34f / rateBoost
+                player.fireCooldown = (0.34f * cdMult) / rateBoost
                 emitSound(SoundEvent.FIRE_MISSILE)
             }
         }
@@ -685,7 +689,7 @@ class GameEngine(
                     sector >= 4 && waveInSector >= 3 -> 3
                     sector >= 2 || waveInSector >= 2 -> 2
                     else -> 1
-                }.coerceAtMost(shooters.size)
+                }.coerceAtMost(profile.difficulty.maxVolleyShooters).coerceAtMost(shooters.size)
                 val pickedIndices = HashSet<Int>(volleyCount)
                 repeat(volleyCount) {
                     var idx = rng.nextInt(shooters.size)
@@ -697,7 +701,7 @@ class GameEngine(
                     pickedIndices.add(idx)
                     val shooter = shooters[idx]
                     shooter.fireTelegraphTimer = 0.22f
-                    val aimed = shooter.type == EnemyType.WEAVER || rng.nextFloat() < 0.35f
+                    val aimed = shooter.type == EnemyType.WEAVER || rng.nextFloat() < profile.difficulty.aimedShotChance
                     fireEnemyShot(shooter, aimed = aimed)
                 }
             }
@@ -995,7 +999,7 @@ class GameEngine(
                 continue
             }
 
-            if (p.kind != ProjectileKind.PLAYER_RAILGUN) {
+            if (profile.difficulty.ownBunkerBlocksPlayerShots && p.kind != ProjectileKind.PLAYER_RAILGUN) {
                 var hitOwnBunker = false
                 for (b in bunkers) {
                     if (b.hitTestAndErode(p.x, p.y, p.radius + 3.5f, 1)) {
@@ -1187,7 +1191,8 @@ class GameEngine(
 
         // Drops: Star Core or rarer Weapon Module (UFO remains primary weapon source)
         val roll = rng.nextFloat()
-        if (roll < 0.034f) {
+        val dropChance = profile.difficulty.weaponDropChance
+        if (roll < dropChance) {
             val moduleTypes = listOf(
                 PowerUpType.WEAPON_SPREAD,
                 PowerUpType.WEAPON_RAILGUN,
@@ -1197,7 +1202,7 @@ class GameEngine(
             )
             val chosen = moduleTypes[rng.nextInt(moduleTypes.size)]
             powerUps += PowerUp(x = e.x, y = e.y, vy = 145f, type = chosen)
-        } else if (roll < 0.28f) {
+        } else if (roll < dropChance + 0.25f) {
             powerUps += PowerUp(x = e.x, y = e.y, vy = 155f, type = PowerUpType.STAR_CORE, value = 3 + sector)
         }
     }
@@ -1223,7 +1228,8 @@ class GameEngine(
     private fun damageBoss(b: Boss, hitX: Float, hitY: Float, damage: Int, bypassShield: Boolean = false) {
         val effectiveDamage = if (b.hasActiveTurretShield && !bypassShield) {
             b.shieldAbsorbCounter += 1
-            if (b.shieldAbsorbCounter % 3 != 0) {
+            val every = profile.difficulty.bossShieldAbsorbEvery.coerceAtLeast(1)
+            if (b.shieldAbsorbCounter % every != 0) {
                 emitSound(SoundEvent.SHIELD_BLOCK)
                 spawnBurst(hitX, hitY, 5, 0xFF00F0FFL, 140f)
                 return
@@ -1308,27 +1314,27 @@ class GameEngine(
             }
             PowerUpType.WEAPON_SPREAD -> {
                 player.weapon = WeaponType.SPREAD_VULCAN
-                player.weaponTimer = player.weaponMaxDuration
+                player.weaponTimer = player.weaponMaxDuration * profile.difficulty.weaponDurationMult
                 emitSound(SoundEvent.POWERUP)
                 emitHaptic(HapticEvent.POWERUP)
                 floatingTexts += FloatingText(pu.x, pu.y - 10f, "VULCAN ONLINE", 0.9f, 0.9f, pu.type.accentArgb)
             }
             PowerUpType.WEAPON_RAILGUN -> {
                 player.weapon = WeaponType.PIERCING_RAILGUN
-                player.weaponTimer = player.weaponMaxDuration
+                player.weaponTimer = player.weaponMaxDuration * profile.difficulty.weaponDurationMult
                 emitSound(SoundEvent.POWERUP)
                 emitHaptic(HapticEvent.POWERUP)
                 floatingTexts += FloatingText(pu.x, pu.y - 10f, "RAILGUN ONLINE", 0.9f, 0.9f, pu.type.accentArgb)
             }
             PowerUpType.WEAPON_HOMING -> {
                 player.weapon = WeaponType.HOMING_MISSILES
-                player.weaponTimer = player.weaponMaxDuration
+                player.weaponTimer = player.weaponMaxDuration * profile.difficulty.weaponDurationMult
                 emitSound(SoundEvent.POWERUP)
                 emitHaptic(HapticEvent.POWERUP)
                 floatingTexts += FloatingText(pu.x, pu.y - 10f, "SEEKERS ONLINE", 0.9f, 0.9f, pu.type.accentArgb)
             }
             PowerUpType.WINGMAN -> {
-                player.wingmanTimer = 10f
+                player.wingmanTimer = 10f * profile.difficulty.weaponDurationMult
                 emitSound(SoundEvent.POWERUP)
                 emitHaptic(HapticEvent.POWERUP)
                 floatingTexts += FloatingText(pu.x, pu.y - 10f, "WINGMAN DRONES", 0.9f, 0.9f, pu.type.accentArgb)

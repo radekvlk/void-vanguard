@@ -2,6 +2,7 @@ package cz.radekvlk.voidvanguard.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.radekvlk.voidvanguard.BuildConfig
 import cz.radekvlk.voidvanguard.model.ControlLayoutMode
+import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.model.HudSnapshot
 import cz.radekvlk.voidvanguard.model.PlayerProfile
@@ -225,6 +228,13 @@ fun SettingsOverlay(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
 
+                DifficultySelectorRow(
+                    selected = profile.difficulty,
+                    colors = colors,
+                    onSelect = { onUpdateProfile(profile.copy(difficulty = it)) }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
                 SettingToggleRow(
                     title = "Auto-Fire Weapons",
                     subtitle = "Automatically fire while maneuvering (Fold 8 recommended)",
@@ -345,6 +355,67 @@ private fun SettingToggleRow(
                 uncheckedThumbColor = colors.textMuted,
                 uncheckedTrackColor = colors.panel
             )
+        )
+    }
+}
+
+@Composable
+internal fun DifficultySelectorRow(
+    selected: DifficultyLevel,
+    colors: VoidColors,
+    onSelect: (DifficultyLevel) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "DIFFICULTY",
+            color = colors.primary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.2.sp
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (level in DifficultyLevel.entries) {
+                val active = level == selected
+                val accent = when (level) {
+                    DifficultyLevel.EASY -> colors.shield
+                    DifficultyLevel.NORMAL -> colors.primary
+                    DifficultyLevel.HARD -> colors.danger
+                }
+                val shape = RoundedCornerShape(8.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .background(
+                            if (active) accent.copy(alpha = 0.22f) else Color(0xFF0A1018),
+                            shape
+                        )
+                        .border(
+                            BorderStroke(1.4.dp, if (active) accent else accent.copy(alpha = 0.32f)),
+                            shape
+                        )
+                        .clickable { onSelect(level) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = level.displayName,
+                        color = if (active) Color.White else accent.copy(alpha = 0.78f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+        Text(
+            text = selected.description,
+            color = colors.textMuted,
+            fontSize = 11.sp
         )
     }
 }

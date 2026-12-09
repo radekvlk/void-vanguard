@@ -1,5 +1,67 @@
 package cz.radekvlk.voidvanguard.model
 
+enum class DifficultyLevel(
+    val displayName: String,
+    val description: String,
+    val enemySpeedMult: Float,
+    val enemyFireIntervalMult: Float,
+    val maxVolleyShooters: Int,
+    val aimedShotChance: Float,
+    val bossHpMult: Float,
+    val bossShieldAbsorbEvery: Int,
+    val playerFireCooldownMult: Float,
+    val weaponDropChance: Float,
+    val weaponDurationMult: Float,
+    val ownBunkerBlocksPlayerShots: Boolean,
+    val bonusLives: Int
+) {
+    EASY(
+        displayName = "EASY",
+        description = "Relaxed pace, +1 hull, generous weapon drops",
+        enemySpeedMult = 0.72f,
+        enemyFireIntervalMult = 1.48f,
+        maxVolleyShooters = 1,
+        aimedShotChance = 0.14f,
+        bossHpMult = 0.56f,
+        bossShieldAbsorbEvery = 2,
+        playerFireCooldownMult = 0.84f,
+        weaponDropChance = 0.068f,
+        weaponDurationMult = 1.30f,
+        ownBunkerBlocksPlayerShots = false,
+        bonusLives = 1
+    ),
+    NORMAL(
+        displayName = "NORMAL",
+        description = "Balanced arcade challenge & tactical bosses",
+        enemySpeedMult = 0.85f,
+        enemyFireIntervalMult = 1.22f,
+        maxVolleyShooters = 2,
+        aimedShotChance = 0.22f,
+        bossHpMult = 0.72f,
+        bossShieldAbsorbEvery = 2,
+        playerFireCooldownMult = 0.88f,
+        weaponDropChance = 0.052f,
+        weaponDurationMult = 1.18f,
+        ownBunkerBlocksPlayerShots = false,
+        bonusLives = 0
+    ),
+    HARD(
+        displayName = "HARD",
+        description = "Intense aimed volleys, strict bunkers & tough bosses",
+        enemySpeedMult = 1.02f,
+        enemyFireIntervalMult = 0.96f,
+        maxVolleyShooters = 3,
+        aimedShotChance = 0.38f,
+        bossHpMult = 1.05f,
+        bossShieldAbsorbEvery = 3,
+        playerFireCooldownMult = 1.0f,
+        weaponDropChance = 0.034f,
+        weaponDurationMult = 1.0f,
+        ownBunkerBlocksPlayerShots = true,
+        bonusLives = 0
+    )
+}
+
 enum class GameMode(val title: String) {
     CAMPAIGN("SECTOR CAMPAIGN"),
     ENDLESS("ENDLESS ARCADE")

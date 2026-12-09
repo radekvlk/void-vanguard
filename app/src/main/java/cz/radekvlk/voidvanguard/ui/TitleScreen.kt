@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.radekvlk.voidvanguard.BuildConfig
 import cz.radekvlk.voidvanguard.engine.WaveDirector
+import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.FoldLayoutInfo
 import cz.radekvlk.voidvanguard.model.FoldPosture
 import cz.radekvlk.voidvanguard.model.GameMode
@@ -51,6 +52,7 @@ fun TitleScreen(
     profile: PlayerProfile,
     foldInfo: FoldLayoutInfo,
     onStartGame: (GameMode, Int) -> Unit,
+    onSelectDifficulty: (DifficultyLevel) -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
     onCheckUpdates: () -> Unit
@@ -104,6 +106,7 @@ fun TitleScreen(
                         selectedSector = selectedSector,
                         onSelectSector = { selectedSector = it },
                         onStartGame = onStartGame,
+                        onSelectDifficulty = onSelectDifficulty,
                         onOpenHangar = onOpenHangar,
                         onOpenSettings = onOpenSettings,
                         onCheckUpdates = onCheckUpdates,
@@ -138,6 +141,7 @@ fun TitleScreen(
                         selectedSector = selectedSector,
                         onSelectSector = { selectedSector = it },
                         onStartGame = onStartGame,
+                        onSelectDifficulty = onSelectDifficulty,
                         onOpenHangar = onOpenHangar,
                         onOpenSettings = onOpenSettings,
                         onCheckUpdates = onCheckUpdates,
@@ -233,6 +237,7 @@ private fun TitleLaunchColumn(
     selectedSector: Int,
     onSelectSector: (Int) -> Unit,
     onStartGame: (GameMode, Int) -> Unit,
+    onSelectDifficulty: (DifficultyLevel) -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
     onCheckUpdates: () -> Unit,
@@ -308,7 +313,15 @@ private fun TitleLaunchColumn(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+
+        DifficultySelectorRow(
+            selected = profile.difficulty,
+            colors = colors,
+            onSelect = onSelectDifficulty
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             NeonActionButton(

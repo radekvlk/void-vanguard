@@ -23,7 +23,7 @@ class SynthAudioEngine(context: Context) {
 
     private val soundPool: SoundPool
     private val soundIds = HashMap<String, Int>()
-    private val cacheDir = File(context.cacheDir, "void_sfx_v2").apply { mkdirs() }
+    private val cacheDir = File(context.cacheDir, "void_sfx_v3").apply { mkdirs() }
     private val pitchRng = Random(1337)
     private var lastFirePlayedMs = 0L
 
@@ -41,12 +41,12 @@ class SynthAudioEngine(context: Context) {
     }
 
     private fun synthesizeAll() {
-        loadClip("fire_plasma", synthFmPulseLaser(0.085f, 680f, 250f, modRatio = 1.5f, modDepth = 1.4f, amp = 0.24f))
-        loadClip("fire_spread", synthDualSweep(0.105f, 540f, 185f, 0.25f))
+        loadClip("fire_plasma", synthSciFiBlaster())
+        loadClip("fire_spread", synthSpreadBlaster())
         loadClip("fire_railgun", synthRailgun())
         loadClip("fire_missile", synthMissileWhoosh())
-        loadClip("enemy_hit", synthBellTap(0.065f, 520f, 780f, 0.22f))
-        loadClip("enemy_explode", synthLayeredExplosion(0.24f, subStart = 125f, subEnd = 30f, noiseCut = 0.22f, amp = 0.38f))
+        loadClip("enemy_hit", synthRicochetPing())
+        loadClip("enemy_explode", synthLayeredExplosion(0.26f, subStart = 155f, subEnd = 30f, noiseCut = 0.28f, amp = 0.42f))
         loadClip("shield_block", synthCrystallinePing(0.11f, 1240f, 1860f, 0.24f))
         loadClip("shield_break", synthShieldShatter())
         loadClip("player_hit", synthLayeredExplosion(0.32f, subStart = 110f, subEnd = 26f, noiseCut = 0.14f, amp = 0.46f))
@@ -61,9 +61,9 @@ class SynthAudioEngine(context: Context) {
         loadClip("wave_clear", synthHarmonicArpeggio(floatArrayOf(440f, 554.37f, 659.25f, 880f, 1108.73f), 0.075f, 0.29f, echo = true))
         loadClip("game_over", synthHarmonicArpeggio(floatArrayOf(392f, 349.23f, 311.13f, 261.63f), 0.14f, 0.28f, echo = true))
 
-        val beatNotes = floatArrayOf(73.42f, 65.41f, 58.27f, 51.91f)
+        val beatNotes = floatArrayOf(82.41f, 73.42f, 65.41f, 58.27f)
         beatNotes.forEachIndexed { idx, freq ->
-            loadClip("beat_$idx", synthMoogBass(0.105f, freq, 0.25f))
+            loadClip("beat_$idx", synthMoogBass(0.11f, freq, 0.30f))
         }
     }
 
@@ -73,21 +73,21 @@ class SynthAudioEngine(context: Context) {
         for (ev in events) {
             when (ev) {
                 SoundEvent.FIRE_PLASMA -> {
-                    if (now - lastFirePlayedMs >= 58L) {
+                    if (now - lastFirePlayedMs >= 55L) {
                         lastFirePlayedMs = now
-                        play("fire_plasma", 0.42f, pitchJitter = 0.07f)
+                        play("fire_plasma", 0.56f, pitchJitter = 0.05f)
                     }
                 }
                 SoundEvent.FIRE_SPREAD -> {
-                    if (now - lastFirePlayedMs >= 58L) {
+                    if (now - lastFirePlayedMs >= 55L) {
                         lastFirePlayedMs = now
-                        play("fire_spread", 0.46f, pitchJitter = 0.06f)
+                        play("fire_spread", 0.58f, pitchJitter = 0.05f)
                     }
                 }
-                SoundEvent.FIRE_RAILGUN -> play("fire_railgun", 0.72f)
-                SoundEvent.FIRE_MISSILE -> play("fire_missile", 0.54f, pitchJitter = 0.05f)
-                SoundEvent.ENEMY_HIT -> play("enemy_hit", 0.44f, pitchJitter = 0.08f)
-                SoundEvent.ENEMY_EXPLODE -> play("enemy_explode", 0.64f, pitchJitter = 0.12f)
+                SoundEvent.FIRE_RAILGUN -> play("fire_railgun", 0.78f)
+                SoundEvent.FIRE_MISSILE -> play("fire_missile", 0.56f, pitchJitter = 0.05f)
+                SoundEvent.ENEMY_HIT -> play("enemy_hit", 0.50f, pitchJitter = 0.08f)
+                SoundEvent.ENEMY_EXPLODE -> play("enemy_explode", 0.68f, pitchJitter = 0.12f)
                 SoundEvent.SHIELD_BLOCK -> play("shield_block", 0.52f, pitchJitter = 0.06f)
                 SoundEvent.SHIELD_BREAK -> play("shield_break", 0.74f)
                 SoundEvent.PLAYER_HIT -> play("player_hit", 0.84f)
@@ -157,45 +157,68 @@ class SynthAudioEngine(context: Context) {
         return out
     }
 
-    private fun synthFmPulseLaser(
-        durationSec: Float,
-        fStart: Float,
-        fEnd: Float,
-        modRatio: Float,
-        modDepth: Float,
-        amp: Float
-    ): ShortArray {
-        val count = (SAMPLE_RATE * durationSec).toInt().coerceAtLeast(1)
+    private fun synthSciFiBlaster(): ShortArray {
+        val count = (SAMPLE_RATE * 0.105f).toInt()
         val buf = DoubleArray(count)
-        var carPhase = 0.0
+        var whipPhase = 0.0
         var modPhase = 0.0
+        var kickPhase = 0.0
+        var lp = 0.0
         for (i in 0 until count) {
             val t = i.toDouble() / count
-            val freq = fStart * exp(-t * kotlin.math.ln((fStart / fEnd).toDouble()))
-            carPhase += 2.0 * PI * freq / SAMPLE_RATE
-            modPhase += 2.0 * PI * (freq * modRatio) / SAMPLE_RATE
-            val modEnv = exp(-10.0 * t) * modDepth
-            val sig = sin(carPhase + modEnv * sin(modPhase))
-            val env = envelope(i, count) * exp(-5.5 * t)
-            buf[i] = sig * env
+            val freq = 2350.0 * exp(-t * kotlin.math.ln(2350.0 / 290.0))
+            whipPhase += 2.0 * PI * freq / SAMPLE_RATE
+            modPhase += 2.0 * PI * (freq * 2.4) / SAMPLE_RATE
+            val fmMod = exp(-36.0 * t) * 2.1 * sin(modPhase)
+            val richOsc = sin(whipPhase + fmMod) * 0.62 +
+                sin(2.0 * whipPhase) * 0.28 +
+                sin(3.0 * whipPhase) * 0.14
+            val cut = (0.85 * exp(-3.5 * t) + 0.18).coerceIn(0.15, 0.95)
+            lp += cut * (richOsc - lp)
+
+            val kickFreq = 190.0 * exp(-18.0 * t) + 72.0
+            kickPhase += 2.0 * PI * kickFreq / SAMPLE_RATE
+            val kick = sin(kickPhase) * exp(-28.0 * t) * 0.52
+
+            buf[i] = (lp * exp(-5.2 * t) * 0.78 + kick) * envelope(i, count, 64)
         }
-        return finalizePcm(buf, amp.toDouble())
+        return finalizePcm(buf, 0.34)
     }
 
-    private fun synthDualSweep(durationSec: Float, fStart: Float, fEnd: Float, amp: Float): ShortArray {
-        val count = (SAMPLE_RATE * durationSec).toInt().coerceAtLeast(1)
+    private fun synthSpreadBlaster(): ShortArray {
+        val count = (SAMPLE_RATE * 0.115f).toInt()
+        val buf = DoubleArray(count)
+        val rng = Random(31)
+        var p1 = 0.0
+        var p2 = 0.0
+        var lp = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / count
+            val f = 1900.0 * exp(-t * kotlin.math.ln(1900.0 / 210.0))
+            p1 += 2.0 * PI * f / SAMPLE_RATE
+            p2 += 2.0 * PI * (f * 1.498) / SAMPLE_RATE
+            val white = rng.nextDouble() * 2.0 - 1.0
+            lp += 0.45 * (white - lp)
+            val osc = sin(p1) * 0.55 + sin(p2) * 0.32 + sin(2.0 * p1) * 0.22
+            val snap = lp * exp(-38.0 * t) * 0.45
+            buf[i] = (osc * exp(-5.0 * t) + snap) * envelope(i, count, 64)
+        }
+        return finalizePcm(buf, 0.35)
+    }
+
+    private fun synthRicochetPing(): ShortArray {
+        val count = (SAMPLE_RATE * 0.075f).toInt()
         val buf = DoubleArray(count)
         var p1 = 0.0
         var p2 = 0.0
         for (i in 0 until count) {
             val t = i.toDouble() / count
-            val freq = fStart + (fEnd - fStart) * t
-            p1 += 2.0 * PI * freq / SAMPLE_RATE
-            p2 += 2.0 * PI * (freq * 1.505) / SAMPLE_RATE
-            val sig = sin(p1) * 0.65 + sin(p2) * 0.35
-            buf[i] = sig * envelope(i, count) * exp(-5.0 * t)
+            val f = 1650.0 * exp(-t * kotlin.math.ln(1650.0 / 580.0))
+            p1 += 2.0 * PI * f / SAMPLE_RATE
+            p2 += 2.0 * PI * (f * 2.02) / SAMPLE_RATE
+            buf[i] = (sin(p1) * 0.68 + sin(p2) * 0.32) * envelope(i, count, 48) * exp(-10.0 * t)
         }
-        return finalizePcm(buf, amp.toDouble())
+        return finalizePcm(buf, 0.26)
     }
 
     private fun synthRailgun(): ShortArray {
@@ -310,10 +333,11 @@ class SynthAudioEngine(context: Context) {
             val sub = sin(subPhase) * exp(-4.8 * t) * 0.65
 
             val white = rng.nextDouble() * 2.0 - 1.0
-            val cut = (noiseCut * (1.0 - t * 0.72)).coerceAtLeast(0.025)
+            val cut = (noiseCut * (1.0 - t * 0.62)).coerceAtLeast(0.03)
             lp += cut * (white - lp)
-            val rumble = lp * exp(-3.6 * t) * 0.75
-            buf[i] = (sub + rumble) * envelope(i, count, 96)
+            val crack = white * exp(-34.0 * t) * 0.38
+            val rumble = lp * exp(-3.4 * t) * 0.78
+            buf[i] = (sub + rumble + crack) * envelope(i, count, 72)
         }
         return finalizePcm(buf, amp.toDouble())
     }
@@ -472,8 +496,8 @@ class SynthAudioEngine(context: Context) {
             val t = i.toDouble() / count
             val pitchDrop = freq * (1.0 + 0.18 * exp(-18.0 * t))
             p += 2.0 * PI * pitchDrop / SAMPLE_RATE
-            val warmOsc = sin(p) * 0.72 + sin(2.0 * p) * 0.28 + sin(3.0 * p) * 0.10
-            val cut = 0.06 + 0.28 * exp(-9.0 * t)
+            val warmOsc = sin(p) * 0.66 + sin(2.0 * p) * 0.34 + sin(3.0 * p) * 0.16
+            val cut = 0.09 + 0.34 * exp(-8.0 * t)
             lp += cut * (warmOsc - lp)
             buf[i] = lp * envelope(i, count, 90) * exp(-5.0 * t)
         }

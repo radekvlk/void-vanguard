@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
                             profile = profile,
                             foldInfo = foldInfo,
                             onStartGame = launchRun,
+                            onSelectDifficulty = { diff -> updateProfile(profile.copy(difficulty = diff)) },
                             onOpenHangar = { screen = AppScreen.HANGAR },
                             onOpenSettings = { showSettings = true },
                             onCheckUpdates = { showUpdateDialog = true }
