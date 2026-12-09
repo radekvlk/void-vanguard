@@ -261,6 +261,17 @@ fun CockpitGameScreen(
     }
 }
 
+@Composable
+private fun StableGameCanvas(
+    canvasView: GameCanvasView,
+    modifier: Modifier = Modifier
+) {
+    AndroidView(
+        factory = { canvasView },
+        modifier = modifier
+    )
+}
+
 /**
  * 100% edge-to-edge full-screen Mockup C layout (NO sidebars, NO box frame).
  * Default: Right thumb drags anywhere on the right half; Left thumb taps DASH & EMP on bottom-left.
@@ -278,12 +289,14 @@ private fun FullScreenEdgeToEdgeLayout(
     onFireHeld: (Boolean) -> Unit,
     onPause: () -> Unit
 ) {
-    var fullScreenWidthPx by remember { mutableFloatStateOf(1000f) }
-    var sliderThumbFraction by remember { mutableFloatStateOf(0.5f) }
-    var dragActive by remember { mutableStateOf(false) }
-    var lastDragSign by remember { mutableFloatStateOf(1f) }
+    val fullScreenWidthPxRef = remember { floatArrayOf(1000f) }
+    val sliderThumbFractionState = remember { mutableFloatStateOf(0.5f) }
+    val dragActiveState = remember { mutableStateOf(false) }
+    val lastDragSignRef = remember { floatArrayOf(1f) }
 
     val moveOnLeft = profile.leftThumbMove
+    val isClassic = hud.mode == GameMode.CLASSIC_1978
+    val fullWidthDrag = isClassic && profile.autoFireEnabled
     val btnSize: Dp = if (isWide) 76.dp else 62.dp
     val sliderWidth: Dp = if (isWide) 186.dp else 142.dp
     val sliderHeight: Dp = if (isWide) 46.dp else 40.dp
@@ -291,46 +304,49 @@ private fun FullScreenEdgeToEdgeLayout(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { fullScreenWidthPx = it.width.coerceAtLeast(1).toFloat() }
+            .onSizeChanged { fullScreenWidthPxRef[0] = it.width.coerceAtLeast(1).toFloat() }
     ) {
         // 1. Live 120 Hz Neo-Retro Arcade HD full-screen Canvas
-        AndroidView(
-            factory = { canvasView },
+        StableGameCanvas(
+            canvasView = canvasView,
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. Invisible full-height drag zone for movement thumb (Right half by default)
+        // 2. Invisible full-height drag zone for movement thumb (Right half by default, full width in Classic auto-fire)
         Box(
             modifier = Modifier
                 .align(if (moveOnLeft) Alignment.CenterStart else Alignment.CenterEnd)
-                .fillMaxWidth(0.56f)
+                .fillMaxWidth(if (fullWidthDrag) 1f else 0.56f)
                 .fillMaxHeight()
-                .pointerInput(moveOnLeft) {
+                .pointerInput(moveOnLeft, fullWidthDrag) {
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        dragActive = true
-                        var prevX = down.position.x
-                        val zoneWidth = size.width.coerceAtLeast(1).toFloat()
-                        sliderThumbFraction = (prevX / zoneWidth).coerceIn(0.12f, 0.88f)
-                        down.consume()
+                        val down = awaitFirstDown(requireUnconsumed = true)
+                        dragActiveState.value = true
+                        try {
+                            var prevX = down.position.x
+                            val zoneWidth = size.width.coerceAtLeast(1).toFloat()
+                            sliderThumbFractionState.floatValue = (prevX / zoneWidth).coerceIn(0.12f, 0.88f)
+                            down.consume()
 
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    break
+                                }
+                                val dx = change.position.x - prevX
+                                prevX = change.position.x
+                                sliderThumbFractionState.floatValue = (prevX / zoneWidth).coerceIn(0.12f, 0.88f)
+                                if (abs(dx) > 0.01f) {
+                                    lastDragSignRef[0] = if (dx > 0f) 1f else -1f
+                                    onDragDelta(dx / fullScreenWidthPxRef[0])
+                                }
                                 change.consume()
-                                break
                             }
-                            val dx = change.position.x - prevX
-                            prevX = change.position.x
-                            sliderThumbFraction = (prevX / zoneWidth).coerceIn(0.12f, 0.88f)
-                            if (abs(dx) > 0.01f) {
-                                lastDragSign = if (dx > 0f) 1f else -1f
-                                onDragDelta(dx / fullScreenWidthPx)
-                            }
-                            change.consume()
+                        } finally {
+                            dragActiveState.value = false
                         }
-                        dragActive = false
                     }
                 }
         )
@@ -350,8 +366,8 @@ private fun FullScreenEdgeToEdgeLayout(
 
         // 4. Translucent glowing < (o) > slide pill indicator over movement corner
         SlidePillIndicator(
-            thumbFraction = sliderThumbFraction,
-            active = dragActive,
+            thumbFractionProvider = { sliderThumbFractionState.floatValue },
+            activeProvider = { dragActiveState.value },
             accentColor = colors.primary,
             modifier = Modifier
                 .align(if (moveOnLeft) Alignment.BottomStart else Alignment.BottomEnd)
@@ -366,7 +382,6 @@ private fun FullScreenEdgeToEdgeLayout(
         )
 
         // 5. Floating translucent circular action buttons on opposite corner
-        val isClassic = hud.mode == GameMode.CLASSIC_1978
         if (!isClassic || !profile.autoFireEnabled) {
             Row(
                 modifier = Modifier
@@ -384,7 +399,7 @@ private fun FullScreenEdgeToEdgeLayout(
                     CircularDashButton(
                         cooldownFraction = hud.dashCooldownFraction,
                         accentColor = colors.primary,
-                        onTrigger = { onDash(lastDragSign) },
+                        onTrigger = { onDash(lastDragSignRef[0]) },
                         modifier = Modifier.size(btnSize)
                     )
                     CircularEmpButton(
@@ -679,7 +694,7 @@ private fun FlexTabletopLayout(
                     else Modifier.weight(0.54f)
                 )
         ) {
-            AndroidView(factory = { canvasView }, modifier = Modifier.fillMaxSize())
+            StableGameCanvas(canvasView = canvasView, modifier = Modifier.fillMaxSize())
             FloatingArcadeTopHud(
                 hud = hud,
                 colors = colors,
@@ -808,8 +823,8 @@ private fun FlexTabletopLayout(
 
 @Composable
 private fun SlidePillIndicator(
-    thumbFraction: Float,
-    active: Boolean,
+    thumbFractionProvider: () -> Float,
+    activeProvider: () -> Boolean,
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
@@ -817,18 +832,20 @@ private fun SlidePillIndicator(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Color(0x550C1720).copy(alpha = if (active) 0.65f else 0.42f), shape)
+            .background(Color(0x550C1720).copy(alpha = 0.48f), shape)
             .border(
-                BorderStroke(1.2.dp, accentColor.copy(alpha = if (active) 0.82f else 0.34f)),
+                BorderStroke(1.2.dp, accentColor.copy(alpha = 0.42f)),
                 shape
             ),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val active = activeProvider()
+            val thumbFraction = thumbFractionProvider()
             val cy = size.height * 0.5f
             val pad = 18f
             drawLine(
-                color = accentColor.copy(alpha = 0.28f),
+                color = accentColor.copy(alpha = if (active) 0.45f else 0.28f),
                 start = Offset(pad, cy),
                 end = Offset(size.width - pad, cy),
                 strokeWidth = 3f,
@@ -836,7 +853,7 @@ private fun SlidePillIndicator(
             )
             val tx = pad + (size.width - pad * 2f) * thumbFraction.coerceIn(0f, 1f)
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.35f else 0.16f),
+                color = accentColor.copy(alpha = if (active) 0.38f else 0.16f),
                 radius = 18f,
                 center = Offset(tx, cy)
             )
@@ -992,16 +1009,19 @@ private fun CircularFireButton(
                     held = true
                     onFireHeld(true)
                     down.consume()
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
                         }
+                    } finally {
+                        held = false
+                        onFireHeld(false)
                     }
-                    held = false
-                    onFireHeld(false)
                 }
             },
         contentAlignment = Alignment.Center
@@ -1040,27 +1060,30 @@ private fun ThumbTrackPad(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     active = true
-                    var prevX = down.position.x
-                    val width = size.width.coerceAtLeast(1).toFloat()
-                    thumbXFraction = (prevX / width).coerceIn(0.08f, 0.92f)
-                    down.consume()
-
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
-                        val dx = change.position.x - prevX
-                        prevX = change.position.x
+                    try {
+                        var prevX = down.position.x
+                        val width = size.width.coerceAtLeast(1).toFloat()
                         thumbXFraction = (prevX / width).coerceIn(0.08f, 0.92f)
-                        if (abs(dx) > 0.01f) {
-                            onDragDelta(dx / width)
+                        down.consume()
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
+                            }
+                            val dx = change.position.x - prevX
+                            prevX = change.position.x
+                            thumbXFraction = (prevX / width).coerceIn(0.08f, 0.92f)
+                            if (abs(dx) > 0.01f) {
+                                onDragDelta(dx / width)
+                            }
+                            change.consume()
                         }
-                        change.consume()
+                    } finally {
+                        active = false
                     }
-                    active = false
                 }
             }
     ) {

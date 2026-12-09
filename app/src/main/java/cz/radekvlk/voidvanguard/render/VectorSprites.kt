@@ -1,5 +1,6 @@
 package cz.radekvlk.voidvanguard.render
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -17,12 +18,34 @@ import cz.radekvlk.voidvanguard.engine.Ufo
 import cz.radekvlk.voidvanguard.engine.WorldCoords
 import cz.radekvlk.voidvanguard.model.ShipChassis
 import cz.radekvlk.voidvanguard.model.VisualTheme
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 class VectorSprites {
     private val path = Path()
     private val rect = RectF()
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    private data class VoxelSpriteKey(
+        val matrixId: Int,
+        val cellHalfPx: Int,
+        val color: Int,
+        val glowAlpha: Int,
+        val eyeFlash: Boolean,
+        val crystal: Boolean
+    )
+
+    private val spriteCache = object : LinkedHashMap<VoxelSpriteKey, Bitmap>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<VoxelSpriteKey, Bitmap>?): Boolean {
+            if (size > MAX_SPRITE_CACHE_ENTRIES) {
+                eldest?.value?.recycle()
+                return true
+            }
+            return false
+        }
+    }
 
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -513,10 +536,52 @@ class VectorSprites {
         glowAlpha: Int,
         eyeFlash: Boolean = false
     ) {
+        val cellHalfPx = (cellPx * 2f).roundToInt().coerceAtLeast(2)
+        val qCell = cellHalfPx * 0.5f
+        val key = VoxelSpriteKey(
+            matrixId = System.identityHashCode(matrix),
+            cellHalfPx = cellHalfPx,
+            color = color,
+            glowAlpha = glowAlpha,
+            eyeFlash = eyeFlash,
+            crystal = false
+        )
+        var bmp = spriteCache[key]
+        if (bmp == null || bmp.isRecycled) {
+            val rows = matrix.size
+            val cols = matrix[0].length
+            val margin = ceil(qCell * 0.45f).coerceAtLeast(1f)
+            val bmpW = ceil(cols * qCell + margin * 2f).toInt().coerceAtLeast(1)
+            val bmpH = ceil(rows * qCell + margin * 2f).toInt().coerceAtLeast(1)
+            bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val offCanvas = Canvas(bmp)
+            renderMicroVoxelMatrixRaw(
+                canvas = offCanvas,
+                matrix = matrix,
+                startX = margin,
+                startY = margin,
+                cellPx = qCell,
+                color = color,
+                glowAlpha = glowAlpha,
+                eyeFlash = eyeFlash
+            )
+            spriteCache[key] = bmp
+        }
+        canvas.drawBitmap(bmp, cx - bmp.width * 0.5f, cy - bmp.height * 0.5f, bitmapPaint)
+    }
+
+    private fun renderMicroVoxelMatrixRaw(
+        canvas: Canvas,
+        matrix: Array<String>,
+        startX: Float,
+        startY: Float,
+        cellPx: Float,
+        color: Int,
+        glowAlpha: Int,
+        eyeFlash: Boolean
+    ) {
         val rows = matrix.size
         val cols = matrix[0].length
-        val startX = cx - (cols * cellPx) * 0.5f
-        val startY = cy - (rows * cellPx) * 0.5f
         val bloomColor = withAlpha(color, glowAlpha)
         val highlightColor = withAlpha(blendTowardWhite(color, 0.50f), Color.alpha(color))
         val shadeColor = withAlpha(scaleColor(color, 0.65f), Color.alpha(color))
@@ -642,10 +707,50 @@ class VectorSprites {
         color: Int,
         eyeFlash: Boolean
     ) {
+        val cellHalfPx = (cellPx * 2f).roundToInt().coerceAtLeast(2)
+        val qCell = cellHalfPx * 0.5f
+        val key = VoxelSpriteKey(
+            matrixId = System.identityHashCode(matrix),
+            cellHalfPx = cellHalfPx,
+            color = color,
+            glowAlpha = 72,
+            eyeFlash = eyeFlash,
+            crystal = true
+        )
+        var bmp = spriteCache[key]
+        if (bmp == null || bmp.isRecycled) {
+            val rows = matrix.size
+            val cols = matrix[0].length
+            val margin = ceil(qCell * 0.45f).coerceAtLeast(1f)
+            val bmpW = ceil(cols * qCell + margin * 2f).toInt().coerceAtLeast(1)
+            val bmpH = ceil(rows * qCell + margin * 2f).toInt().coerceAtLeast(1)
+            bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val offCanvas = Canvas(bmp)
+            renderPixelCrystalMatrixRaw(
+                canvas = offCanvas,
+                matrix = matrix,
+                startX = margin,
+                startY = margin,
+                cellPx = qCell,
+                color = color,
+                eyeFlash = eyeFlash
+            )
+            spriteCache[key] = bmp
+        }
+        canvas.drawBitmap(bmp, cx - bmp.width * 0.5f, cy - bmp.height * 0.5f, bitmapPaint)
+    }
+
+    private fun renderPixelCrystalMatrixRaw(
+        canvas: Canvas,
+        matrix: Array<String>,
+        startX: Float,
+        startY: Float,
+        cellPx: Float,
+        color: Int,
+        eyeFlash: Boolean
+    ) {
         val rows = matrix.size
         val cols = matrix[0].length
-        val startX = cx - (cols * cellPx) * 0.5f
-        val startY = cy - (rows * cellPx) * 0.5f
         val bloomColor = withAlpha(color, 72)
         val coreColor = if (eyeFlash) Color.WHITE else withAlpha(Color.WHITE, 140)
         val pad = cellPx * 0.10f
@@ -735,53 +840,34 @@ class VectorSprites {
             }
         }
 
-        val bloomHull = withAlpha(hullColor, 58)
-        val highlightHull = withAlpha(blendTowardWhite(hullColor, 0.50f), Color.alpha(hullColor))
-        val shadeHull = withAlpha(scaleColor(hullColor, 0.65f), Color.alpha(hullColor))
+        // Cached static UFO hull (1 drawBitmap), followed by only the 4 animated golden windows
+        drawMicroVoxelMatrix(
+            canvas = canvas,
+            matrix = CLASSIC_UFO_HULL,
+            cx = cx,
+            cy = cy,
+            cellPx = cellPx,
+            color = hullColor,
+            glowAlpha = 58
+        )
+
         val pad = cellPx * 0.06f
         val corner = cellPx * 0.16f
+        val winRow = 3
+        val rowStr = CLASSIC_UFO[winRow]
+        val y0 = startY + winRow * cellPx
+        for (c in 0 until cols) {
+            if (rowStr[c] != 'W') continue
+            val x0 = startX + c * cellPx
+            val pulse = 0.45f + 0.55f * sin(time * 12f + c * 0.9f)
+            val winColor = blendTowardWhite(windowColor, pulse * 0.65f)
+            fillPaint.color = withAlpha(windowColor, (90 + 90 * pulse).toInt().coerceIn(0, 255))
+            rect.set(x0 - cellPx * 0.25f, y0 - cellPx * 0.25f, x0 + cellPx * 1.25f, y0 + cellPx * 1.25f)
+            canvas.drawRoundRect(rect, corner * 1.5f, corner * 1.5f, fillPaint)
 
-        for (r in 0 until rows) {
-            val rowStr = CLASSIC_UFO[r]
-            for (c in 0 until cols) {
-                val ch = rowStr[c]
-                if (ch == '.') continue
-                val x0 = startX + c * cellPx
-                val y0 = startY + r * cellPx
-
-                if (ch == 'W') {
-                    val pulse = 0.45f + 0.55f * sin(time * 12f + c * 0.9f)
-                    val winColor = blendTowardWhite(windowColor, pulse * 0.65f)
-                    fillPaint.color = withAlpha(windowColor, (90 + 90 * pulse).toInt().coerceIn(0, 255))
-                    rect.set(x0 - cellPx * 0.25f, y0 - cellPx * 0.25f, x0 + cellPx * 1.25f, y0 + cellPx * 1.25f)
-                    canvas.drawRoundRect(rect, corner * 1.5f, corner * 1.5f, fillPaint)
-
-                    fillPaint.color = winColor
-                    rect.set(x0 + pad, y0 + pad, x0 + cellPx - pad, y0 + cellPx - pad)
-                    canvas.drawRoundRect(rect, corner, corner, fillPaint)
-                } else {
-                    fillPaint.color = bloomHull
-                    rect.set(x0 - cellPx * 0.18f, y0 - cellPx * 0.18f, x0 + cellPx * 1.18f, y0 + cellPx * 1.18f)
-                    canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, fillPaint)
-
-                    fillPaint.color = shadeHull
-                    rect.set(x0 + pad, y0 + pad, x0 + cellPx - pad, y0 + cellPx - pad)
-                    canvas.drawRoundRect(rect, corner, corner, fillPaint)
-
-                    fillPaint.color = hullColor
-                    rect.set(x0 + pad, y0 + pad, x0 + cellPx - pad * 1.8f, y0 + cellPx - pad * 1.8f)
-                    canvas.drawRoundRect(rect, corner, corner, fillPaint)
-
-                    fillPaint.color = highlightHull
-                    canvas.drawRect(
-                        x0 + pad * 1.5f,
-                        y0 + pad * 1.5f,
-                        x0 + cellPx - pad * 2.4f,
-                        y0 + pad * 1.5f + cellPx * 0.18f,
-                        fillPaint
-                    )
-                }
-            }
+            fillPaint.color = winColor
+            rect.set(x0 + pad, y0 + pad, x0 + cellPx - pad, y0 + cellPx - pad)
+            canvas.drawRoundRect(rect, corner, corner, fillPaint)
         }
 
         // Compact pixel HP pips underneath multi-HP UFOs in Campaign / Endless
@@ -1317,6 +1403,8 @@ class VectorSprites {
     }
 
     companion object {
+        private const val MAX_SPRITE_CACHE_ENTRIES = 64
+
         fun withAlpha(argb: Int, alpha: Int): Int {
             val a = alpha.coerceIn(0, 255)
             return Color.argb(a, Color.red(argb), Color.green(argb), Color.blue(argb))
@@ -1398,6 +1486,15 @@ class VectorSprites {
             "...##########...",
             "..############..",
             ".##W##W##W##W##.",
+            "################",
+            "..###..##..###..",
+            "...#........#..."
+        )
+        private val CLASSIC_UFO_HULL = arrayOf(
+            ".....######.....",
+            "...##########...",
+            "..############..",
+            ".##.##.##.##.##.",
             "################",
             "..###..##..###..",
             "...#........#..."

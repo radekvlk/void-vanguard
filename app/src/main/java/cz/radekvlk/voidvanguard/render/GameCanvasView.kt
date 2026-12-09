@@ -49,7 +49,6 @@ class GameCanvasView(
     private var lastPublishedLives: Int = -1
 
     init {
-        setLayerType(LAYER_TYPE_HARDWARE, null)
         isFocusable = false
     }
 
@@ -99,8 +98,20 @@ class GameCanvasView(
         super.onDetachedFromWindow()
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE && isAttachedToWindow) {
+            startLoop()
+        } else {
+            stopLoop()
+        }
+    }
+
     override fun doFrame(frameTimeNanos: Long) {
-        if (!runningLoop) return
+        if (!runningLoop || !isAttachedToWindow || windowVisibility != View.VISIBLE) {
+            stopLoop()
+            return
+        }
 
         val dt = if (lastFrameNanos == 0L) {
             1f / 120f
@@ -122,10 +133,14 @@ class GameCanvasView(
         engine.step(dt, input)
 
         val sounds = engine.drainSoundEvents()
-        if (sounds.isNotEmpty()) onSoundEvents(sounds)
+        if (sounds.isNotEmpty()) {
+            runCatching { onSoundEvents(sounds) }
+        }
 
         val haptics = engine.drainHapticEvents()
-        if (haptics.isNotEmpty()) onHapticEvents(haptics)
+        if (haptics.isNotEmpty()) {
+            runCatching { onHapticEvents(haptics) }
+        }
 
         val phaseChanged = engine.phase != lastPublishedPhase
         val livesChanged = engine.player.lives != lastPublishedLives
@@ -137,7 +152,9 @@ class GameCanvasView(
         }
 
         invalidate()
-        Choreographer.getInstance().postFrameCallback(this)
+        if (runningLoop) {
+            Choreographer.getInstance().postFrameCallback(this)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {

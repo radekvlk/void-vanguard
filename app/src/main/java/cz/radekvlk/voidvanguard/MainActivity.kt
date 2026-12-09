@@ -390,6 +390,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        hapticController.release()
         audioEngine.release()
         super.onDestroy()
     }

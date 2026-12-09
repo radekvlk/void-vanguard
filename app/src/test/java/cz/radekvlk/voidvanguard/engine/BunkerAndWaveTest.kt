@@ -55,6 +55,27 @@ class BunkerAndWaveTest {
     }
 
     @Test
+    fun `bunker renderVersion and hasActiveScorch track cache invalidation cleanly`() {
+        val bunker = Bunker(centerX = 500f, centerY = 780f, cols = 20, rows = 13, cellSize = 5.8f, maxCellHp = 1)
+        val initialVersion = bunker.renderVersion
+        assertFalse(bunker.hasActiveScorch)
+
+        assertTrue(bunker.hitTestAndErode(500f, 760f, blastRadius = 10f, damage = 1))
+        assertTrue(bunker.hasActiveScorch)
+        assertEquals(initialVersion + 1, bunker.renderVersion)
+
+        // Calling updateScorch once scorch finishes clears hasActiveScorch and bumps renderVersion once
+        repeat(20) { bunker.updateScorch(0.1f) }
+        assertFalse(bunker.hasActiveScorch)
+        val settledVersion = bunker.renderVersion
+        assertTrue(settledVersion > initialVersion + 1)
+
+        // Further updates with no scorch do not bump renderVersion
+        bunker.updateScorch(0.1f)
+        assertEquals(settledVersion, bunker.renderVersion)
+    }
+
+    @Test
     fun `wave director builds wide formation and unique bosses on wave 4 of each level`() {
         var seq = 1
         val wave1 = WaveDirector.buildWave(GameMode.CAMPAIGN, 1, 1, 1) { seq++ }

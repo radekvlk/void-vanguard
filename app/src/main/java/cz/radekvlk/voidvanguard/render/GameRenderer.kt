@@ -1,5 +1,6 @@
 package cz.radekvlk.voidvanguard.render
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -15,6 +16,7 @@ import cz.radekvlk.voidvanguard.engine.ProjectileKind
 import cz.radekvlk.voidvanguard.engine.WorldCoords
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.VisualTheme
+import kotlin.math.ceil
 import kotlin.math.sin
 
 class GameRenderer {
@@ -54,6 +56,8 @@ class GameRenderer {
         isFakeBoldText = true
     }
     private val horizonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bunkerBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val bunkerCaches = ArrayList<CachedBunker>(4)
     private var cachedHorizonW = -1f
     private var cachedHorizonH = -1f
     private val rect = RectF()
@@ -265,73 +269,131 @@ class GameRenderer {
         bunkerColor: Int,
         classicStyle: Boolean
     ) {
-        for (b in engine.bunkers) {
+        while (bunkerCaches.size < engine.bunkers.size) {
+            bunkerCaches += CachedBunker()
+        }
+        for (idx in engine.bunkers.indices) {
+            val b = engine.bunkers[idx]
+            val cache = bunkerCaches[idx]
             val cellW = b.cellSize * tf.scaleX
             val cellH = b.cellSize * tf.scaleY
-            if (classicStyle) {
-                val padX = cellW * 0.08f
-                val padY = cellH * 0.08f
-                val corner = minOf(cellW, cellH) * 0.16f
-                for (r in 0 until b.rows) {
-                    for (c in 0 until b.cols) {
-                        val hp = b.cellAt(r, c)
-                        if (hp <= 0) continue
-                        val x0 = (b.left + c * b.cellSize) * tf.scaleX
-                        val y0 = (b.top + r * b.cellSize) * tf.scaleY
-                        val scorch = b.scorchAt(r, c).coerceIn(0f, 1f)
-                        val cellColor = if (scorch > 0.02f) {
-                            blendColors(bunkerColor, 0xFFFFC845.toInt(), scorch * 0.85f)
-                        } else {
-                            bunkerColor
-                        }
-                        if (scorch > 0.08f) {
-                            bunkerPaint.color = VectorSprites.withAlpha(0xFFFFB02E.toInt(), (95 * scorch).toInt())
-                            rect.set(x0 - padX * 2f, y0 - padY * 2f, x0 + cellW + padX * 2f, y0 + cellH + padY * 2f)
-                            canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, bunkerPaint)
-                        }
-                        // Subtle shadow + illuminated emerald micro-voxel face
-                        bunkerPaint.color = VectorSprites.withAlpha(cellColor, 225)
-                        rect.set(x0 + padX, y0 + padY, x0 + cellW - padX, y0 + cellH - padY)
-                        canvas.drawRoundRect(rect, corner, corner, bunkerPaint)
+            val margin = ceil(maxOf(cellW, cellH) * 0.45f).toInt().coerceAtLeast(2)
+            val bmpW = ceil(b.width * tf.scaleX + margin * 2f).toInt().coerceAtLeast(1)
+            val bmpH = ceil(b.height * tf.scaleY + margin * 2f).toInt().coerceAtLeast(1)
 
-                        // Top edge bevel highlight
-                        bunkerPaint.color = VectorSprites.withAlpha(
-                            blendColors(cellColor, Color.WHITE, 0.42f),
-                            175
-                        )
-                        canvas.drawRect(
-                            x0 + padX * 1.4f,
-                            y0 + padY * 1.2f,
-                            x0 + cellW - padX * 1.4f,
-                            y0 + padY * 1.2f + cellH * 0.18f,
-                            bunkerPaint
-                        )
-                    }
+            val needsRebake = cache.bitmap == null ||
+                cache.bitmap!!.isRecycled ||
+                cache.version != b.renderVersion ||
+                b.hasActiveScorch ||
+                cache.widthPx != bmpW ||
+                cache.heightPx != bmpH ||
+                cache.color != bunkerColor ||
+                cache.classic != classicStyle
+
+            if (needsRebake) {
+                var bmp = cache.bitmap
+                if (bmp == null || bmp.isRecycled || bmp.width != bmpW || bmp.height != bmpH) {
+                    bmp?.recycle()
+                    bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                    cache.bitmap = bmp
+                } else {
+                    bmp.eraseColor(Color.TRANSPARENT)
                 }
-                continue
+                val offCanvas = Canvas(bmp)
+                bakeBunkerBitmap(
+                    canvas = offCanvas,
+                    margin = margin.toFloat(),
+                    cellW = cellW,
+                    cellH = cellH,
+                    b = b,
+                    bunkerColor = bunkerColor,
+                    classicStyle = classicStyle
+                )
+                cache.version = b.renderVersion
+                cache.widthPx = bmpW
+                cache.heightPx = bmpH
+                cache.color = bunkerColor
+                cache.classic = classicStyle
             }
 
-            val blockSize = minOf(cellW, cellH)
-            val pad = blockSize * 0.12f
-            val corner = blockSize * 0.22f
+            val bmp = cache.bitmap ?: continue
+            canvas.drawBitmap(
+                bmp,
+                b.left * tf.scaleX - margin,
+                b.top * tf.scaleY - margin,
+                bunkerBitmapPaint
+            )
+        }
+    }
+
+    private fun bakeBunkerBitmap(
+        canvas: Canvas,
+        margin: Float,
+        cellW: Float,
+        cellH: Float,
+        b: cz.radekvlk.voidvanguard.engine.Bunker,
+        bunkerColor: Int,
+        classicStyle: Boolean
+    ) {
+        if (classicStyle) {
+            val padX = cellW * 0.08f
+            val padY = cellH * 0.08f
+            val corner = minOf(cellW, cellH) * 0.16f
             for (r in 0 until b.rows) {
                 for (c in 0 until b.cols) {
                     val hp = b.cellAt(r, c)
                     if (hp <= 0) continue
-                    val x0 = (b.left + c * b.cellSize) * tf.scaleX
-                    val y0 = (b.top + r * b.cellSize) * tf.scaleY
-                    val alpha = if (hp >= b.maxCellHp) 230 else 135
-
-                    // Subtle bloom behind micro-block
-                    bunkerPaint.color = VectorSprites.withAlpha(bunkerColor, (alpha * 0.28f).toInt())
-                    rect.set(x0 - pad, y0 - pad, x0 + blockSize + pad, y0 + blockSize + pad)
-                    canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, bunkerPaint)
-
-                    // Crisp micro-block
-                    bunkerPaint.color = VectorSprites.withAlpha(bunkerColor, alpha)
-                    rect.set(x0 + pad, y0 + pad, x0 + blockSize - pad, y0 + blockSize - pad)
+                    val x0 = margin + c * cellW
+                    val y0 = margin + r * cellH
+                    val scorch = b.scorchAt(r, c).coerceIn(0f, 1f)
+                    val cellColor = if (scorch > 0.02f) {
+                        blendColors(bunkerColor, 0xFFFFC845.toInt(), scorch * 0.85f)
+                    } else {
+                        bunkerColor
+                    }
+                    if (scorch > 0.08f) {
+                        bunkerPaint.color = VectorSprites.withAlpha(0xFFFFB02E.toInt(), (95 * scorch).toInt())
+                        rect.set(x0 - padX * 2f, y0 - padY * 2f, x0 + cellW + padX * 2f, y0 + cellH + padY * 2f)
+                        canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, bunkerPaint)
+                    }
+                    bunkerPaint.color = VectorSprites.withAlpha(cellColor, 225)
+                    rect.set(x0 + padX, y0 + padY, x0 + cellW - padX, y0 + cellH - padY)
                     canvas.drawRoundRect(rect, corner, corner, bunkerPaint)
+
+                    bunkerPaint.color = VectorSprites.withAlpha(
+                        blendColors(cellColor, Color.WHITE, 0.42f),
+                        175
+                    )
+                    canvas.drawRect(
+                        x0 + padX * 1.4f,
+                        y0 + padY * 1.2f,
+                        x0 + cellW - padX * 1.4f,
+                        y0 + padY * 1.2f + cellH * 0.18f,
+                        bunkerPaint
+                    )
                 }
+            }
+            return
+        }
+
+        val blockSize = minOf(cellW, cellH)
+        val pad = blockSize * 0.12f
+        val corner = blockSize * 0.22f
+        for (r in 0 until b.rows) {
+            for (c in 0 until b.cols) {
+                val hp = b.cellAt(r, c)
+                if (hp <= 0) continue
+                val x0 = margin + c * cellW
+                val y0 = margin + r * cellH
+                val alpha = if (hp >= b.maxCellHp) 230 else 135
+
+                bunkerPaint.color = VectorSprites.withAlpha(bunkerColor, (alpha * 0.28f).toInt())
+                rect.set(x0 - pad, y0 - pad, x0 + blockSize + pad, y0 + blockSize + pad)
+                canvas.drawRoundRect(rect, corner * 1.4f, corner * 1.4f, bunkerPaint)
+
+                bunkerPaint.color = VectorSprites.withAlpha(bunkerColor, alpha)
+                rect.set(x0 + pad, y0 + pad, x0 + blockSize - pad, y0 + blockSize - pad)
+                canvas.drawRoundRect(rect, corner, corner, bunkerPaint)
             }
         }
     }
@@ -688,6 +750,15 @@ class GameRenderer {
         val b = (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * f).toInt().coerceIn(0, 255)
         return Color.argb(255, r, g, b)
     }
+
+    private class CachedBunker(
+        var bitmap: Bitmap? = null,
+        var version: Int = -1,
+        var widthPx: Int = 0,
+        var heightPx: Int = 0,
+        var color: Int = 0,
+        var classic: Boolean = false
+    )
 
     private data class Star(
         val xNorm: Float,

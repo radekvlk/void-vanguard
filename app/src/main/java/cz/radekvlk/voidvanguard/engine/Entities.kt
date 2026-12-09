@@ -190,6 +190,10 @@ class Bunker(
 ) {
     val cells: IntArray = IntArray(cols * rows)
     val cellScorch: FloatArray = FloatArray(cols * rows)
+    var renderVersion: Int = 0
+        private set
+    var hasActiveScorch: Boolean = false
+        private set
 
     val width: Float get() = cols * cellSize
     val height: Float get() = rows * cellSize
@@ -202,6 +206,7 @@ class Bunker(
 
     fun reset(cellHp: Int = maxCellHp) {
         cellScorch.fill(0f)
+        hasActiveScorch = false
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 val topBevel = r == 0 && (c <= 1 || c >= cols - 2)
@@ -210,6 +215,7 @@ class Bunker(
                 cells[r * cols + c] = if (topBevel || bottomArch || innerArch) 0 else cellHp
             }
         }
+        renderVersion += 1
     }
 
     fun cellAt(row: Int, col: Int): Int = cells[row * cols + col]
@@ -217,11 +223,24 @@ class Bunker(
     fun scorchAt(row: Int, col: Int): Float = cellScorch[row * cols + col]
 
     fun updateScorch(dt: Float) {
+        var anyActive = false
         for (i in cellScorch.indices) {
             val s = cellScorch[i]
             if (s > 0f) {
-                cellScorch[i] = (s - dt * 1.35f).coerceAtLeast(0f)
+                val next = (s - dt * 1.35f).coerceAtLeast(0f)
+                cellScorch[i] = next
+                if (next > 0.01f) {
+                    anyActive = true
+                } else {
+                    cellScorch[i] = 0f
+                }
             }
+        }
+        if (hasActiveScorch && !anyActive) {
+            hasActiveScorch = false
+            renderVersion += 1
+        } else {
+            hasActiveScorch = anyActive
         }
     }
 
@@ -271,6 +290,8 @@ class Bunker(
             }
         }
         if (damagedAny) {
+            hasActiveScorch = true
+            renderVersion += 1
             for (r in 0 until rows) {
                 for (c in 0 until cols) {
                     val idx = r * cols + c
@@ -288,6 +309,7 @@ class Bunker(
     }
 
     fun repairFraction(fraction: Float) {
+        var repairedAny = false
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 val topBevel = r == 0 && (c <= 1 || c >= cols - 2)
@@ -299,9 +321,13 @@ class Bunker(
                     val threshold = ((r * 7 + c * 13) % 100) / 100f
                     if (threshold < fraction) {
                         cells[idx] = (cells[idx] + 1).coerceAtMost(maxCellHp)
+                        repairedAny = true
                     }
                 }
             }
+        }
+        if (repairedAny) {
+            renderVersion += 1
         }
     }
 

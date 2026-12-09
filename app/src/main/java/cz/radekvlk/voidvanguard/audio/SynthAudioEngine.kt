@@ -6,6 +6,10 @@ import android.media.SoundPool
 import cz.radekvlk.voidvanguard.engine.SoundEvent
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -29,17 +33,24 @@ class SynthAudioEngine(context: Context) {
         }
 
     private val soundPool: SoundPool
-    private val soundIds = HashMap<String, Int>()
+    private val soundIds = ConcurrentHashMap<String, Int>()
     private val cacheDir = File(context.cacheDir, "void_sfx_v4").apply { mkdirs() }
     private val pitchRng = Random(1337)
     private var lastFirePlayedMs = 0L
     private var lastBunkerPlayedMs = 0L
     private var lastEnemyFirePlayedMs = 0L
+    private var lastEnemyHitPlayedMs = 0L
+    private var lastEnemyExplodePlayedMs = 0L
+    private var lastShieldBlockPlayedMs = 0L
 
-    @Volatile
+    private val ufoLock = Any()
+    private val released = AtomicBoolean(false)
+    private val queuedBatches = AtomicInteger(0)
+    private val audioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "VoidAudio").apply { isDaemon = true }
+    }
+
     private var ufoStreamId: Int = 0
-
-    @Volatile
     private var ufoWanted: Boolean = false
 
     init {
@@ -53,12 +64,20 @@ class SynthAudioEngine(context: Context) {
             .build()
 
         soundPool.setOnLoadCompleteListener { _, sampleId, status ->
-            if (status == 0 && sampleId == soundIds["ufo_loop"] && ufoWanted && enabled && ufoStreamId == 0) {
-                ufoStreamId = soundPool.play(sampleId, 0.34f, 0.34f, 2, -1, 1f)
+            if (status == 0 && !released.get()) {
+                synchronized(ufoLock) {
+                    if (sampleId == soundIds["ufo_loop"] && ufoWanted && enabled && ufoStreamId == 0) {
+                        ufoStreamId = soundPool.play(sampleId, 0.34f, 0.34f, 2, -1, 1f)
+                    }
+                }
             }
         }
 
-        synthesizeAll()
+        audioExecutor.execute {
+            if (!released.get()) {
+                runCatching { synthesizeAll() }
+            }
+        }
     }
 
     private fun synthesizeAll() {
@@ -97,8 +116,45 @@ class SynthAudioEngine(context: Context) {
     }
 
     fun playAll(events: List<SoundEvent>) {
+        if (released.get()) return
         if (!enabled) {
             stopUfoLoop()
+            return
+        }
+        if (events.isEmpty()) return
+        val hasCritical = events.any {
+            it == SoundEvent.UFO_LOOP_START ||
+                it == SoundEvent.UFO_LOOP_STOP ||
+                it == SoundEvent.UFO_HUM ||
+                it == SoundEvent.UFO_EXPLODE ||
+                it == SoundEvent.PLAYER_HIT ||
+                it == SoundEvent.BOSS_EXPLODE ||
+                it == SoundEvent.WAVE_CLEAR ||
+                it == SoundEvent.GAME_OVER
+        }
+        if (!hasCritical && queuedBatches.get() >= 6) {
+            return
+        }
+        queuedBatches.incrementAndGet()
+        runCatching {
+            audioExecutor.execute {
+                try {
+                    if (!released.get()) {
+                        dispatchEventsOnAudioThread(events)
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    queuedBatches.decrementAndGet()
+                }
+            }
+        }.onFailure {
+            queuedBatches.decrementAndGet()
+        }
+    }
+
+    private fun dispatchEventsOnAudioThread(events: List<SoundEvent>) {
+        if (!enabled) {
+            stopUfoLoopInternal()
             return
         }
         val now = System.currentTimeMillis()
@@ -130,9 +186,24 @@ class SynthAudioEngine(context: Context) {
                         play("enemy_fire", 0.24f, pitchJitter = 0.08f)
                     }
                 }
-                SoundEvent.ENEMY_HIT -> play("enemy_hit", 0.50f, pitchJitter = 0.08f)
-                SoundEvent.ENEMY_EXPLODE -> play("enemy_explode", 0.68f, pitchJitter = 0.09f)
-                SoundEvent.SHIELD_BLOCK -> play("shield_block", 0.52f, pitchJitter = 0.06f)
+                SoundEvent.ENEMY_HIT -> {
+                    if (now - lastEnemyHitPlayedMs >= 45L) {
+                        lastEnemyHitPlayedMs = now
+                        play("enemy_hit", 0.50f, pitchJitter = 0.08f)
+                    }
+                }
+                SoundEvent.ENEMY_EXPLODE -> {
+                    if (now - lastEnemyExplodePlayedMs >= 40L) {
+                        lastEnemyExplodePlayedMs = now
+                        play("enemy_explode", 0.68f, pitchJitter = 0.09f)
+                    }
+                }
+                SoundEvent.SHIELD_BLOCK -> {
+                    if (now - lastShieldBlockPlayedMs >= 45L) {
+                        lastShieldBlockPlayedMs = now
+                        play("shield_block", 0.52f, pitchJitter = 0.06f)
+                    }
+                }
                 SoundEvent.SHIELD_BREAK -> play("shield_break", 0.74f)
                 SoundEvent.BUNKER_HIT -> {
                     if (now - lastBunkerPlayedMs >= 45L) {
@@ -146,10 +217,10 @@ class SynthAudioEngine(context: Context) {
                 SoundEvent.EMP_NOVA -> play("emp", 0.88f)
                 SoundEvent.POWERUP -> play("powerup", 0.70f)
                 SoundEvent.STAR_CORE -> play("star_core", 0.46f, pitchJitter = 0.04f)
-                SoundEvent.UFO_HUM, SoundEvent.UFO_LOOP_START -> startUfoLoop()
-                SoundEvent.UFO_LOOP_STOP -> stopUfoLoop()
+                SoundEvent.UFO_HUM, SoundEvent.UFO_LOOP_START -> startUfoLoopInternal()
+                SoundEvent.UFO_LOOP_STOP -> stopUfoLoopInternal()
                 SoundEvent.UFO_EXPLODE -> {
-                    stopUfoLoop()
+                    stopUfoLoopInternal()
                     play("ufo_explode", 0.82f)
                 }
                 SoundEvent.EXTRA_LIFE -> play("extra_life", 0.82f)
@@ -159,7 +230,7 @@ class SynthAudioEngine(context: Context) {
                 SoundEvent.BOSS_EXPLODE -> play("boss_explode", 0.94f)
                 SoundEvent.WAVE_CLEAR -> play("wave_clear", 0.74f)
                 SoundEvent.GAME_OVER -> {
-                    stopUfoLoop()
+                    stopUfoLoopInternal()
                     play("game_over", 0.72f)
                 }
                 is SoundEvent.BEAT_PULSE -> play("beat_${ev.step % 4}", 0.56f)
@@ -168,25 +239,50 @@ class SynthAudioEngine(context: Context) {
     }
 
     fun startUfoLoop() {
-        ufoWanted = true
-        if (!enabled) return
-        if (ufoStreamId != 0) return
-        val id = soundIds["ufo_loop"] ?: return
-        ufoStreamId = soundPool.play(id, 0.34f, 0.34f, 2, -1, 1f)
+        if (released.get()) return
+        runCatching {
+            audioExecutor.execute {
+                if (!released.get()) startUfoLoopInternal()
+            }
+        }
     }
 
     fun stopUfoLoop() {
-        ufoWanted = false
-        val sid = ufoStreamId
-        if (sid != 0) {
-            soundPool.stop(sid)
-            ufoStreamId = 0
+        if (released.get()) return
+        runCatching {
+            audioExecutor.execute {
+                if (!released.get()) stopUfoLoopInternal()
+            }
+        }
+    }
+
+    private fun startUfoLoopInternal() {
+        synchronized(ufoLock) {
+            ufoWanted = true
+            if (!enabled || ufoStreamId != 0) return
+            val id = soundIds["ufo_loop"] ?: return
+            ufoStreamId = soundPool.play(id, 0.34f, 0.34f, 2, -1, 1f)
+        }
+    }
+
+    private fun stopUfoLoopInternal() {
+        synchronized(ufoLock) {
+            ufoWanted = false
+            val sid = ufoStreamId
+            if (sid != 0) {
+                soundPool.stop(sid)
+                ufoStreamId = 0
+            }
         }
     }
 
     fun playNewRecordFanfare() {
-        if (!enabled) return
-        play("new_record", 0.84f)
+        if (!enabled || released.get()) return
+        runCatching {
+            audioExecutor.execute {
+                if (!released.get() && enabled) play("new_record", 0.84f)
+            }
+        }
     }
 
     private fun play(key: String, volume: Float, pitchJitter: Float = 0f) {
@@ -200,8 +296,11 @@ class SynthAudioEngine(context: Context) {
     }
 
     fun release() {
-        stopUfoLoop()
-        soundPool.release()
+        if (released.compareAndSet(false, true)) {
+            runCatching { stopUfoLoopInternal() }
+            runCatching { audioExecutor.shutdownNow() }
+            runCatching { soundPool.release() }
+        }
     }
 
     private fun loadClip(name: String, samples: ShortArray) {

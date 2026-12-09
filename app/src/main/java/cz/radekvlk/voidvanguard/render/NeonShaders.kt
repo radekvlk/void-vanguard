@@ -35,7 +35,10 @@ class NeonShaders {
         if (!cx.isFinite() || !cy.isFinite() || !radiusPx.isFinite() || radiusPx <= 4f) return
         val alpha = (1f - progress).coerceIn(0f, 1f)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shockwaveShader is RuntimeShader) {
+        if (canvas.isHardwareAccelerated &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            shockwaveShader is RuntimeShader
+        ) {
             val drawn = runCatching {
                 val shader = shockwaveShader as RuntimeShader
                 val r = Color.red(colorArgb) / 255f
