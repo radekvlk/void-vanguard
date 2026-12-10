@@ -493,6 +493,7 @@ fun SettingsOverlay(
     profile: PlayerProfile,
     onUpdateProfile: (PlayerProfile) -> Unit,
     onCheckUpdates: (() -> Unit)? = null,
+    onOpenDiagnostics: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val colors = profile.selectedTheme.toVoidColors()
@@ -600,6 +601,15 @@ fun SettingsOverlay(
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
+                if (onOpenDiagnostics != null) {
+                    NeonActionButton(
+                        label = "DIAGNOSTIC LOG",
+                        accentColor = colors.secondary,
+                        onClick = onOpenDiagnostics,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
                 if (onCheckUpdates != null) {
                     NeonActionButton(
                         label = "CHECK GITHUB UPDATES (v${BuildConfig.VERSION_NAME})",
@@ -727,6 +737,7 @@ internal fun DifficultySelectorRow(
 fun FreezeReportDialog(
     report: String,
     profile: PlayerProfile,
+    isAutoCaptured: Boolean = true,
     onDismiss: () -> Unit
 ) {
     val colors = profile.selectedTheme.toVoidColors()
@@ -745,7 +756,7 @@ fun FreezeReportDialog(
         contentAlignment = Alignment.Center
     ) {
         NeonPanel(
-            borderColor = colors.danger,
+            borderColor = if (isAutoCaptured) colors.danger else colors.secondary,
             panelColor = colors.panel,
             modifier = Modifier
                 .widthIn(max = 560.dp)
@@ -755,8 +766,8 @@ fun FreezeReportDialog(
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    text = "FREEZE DIAGNOSTIC CAPTURED",
-                    color = colors.danger,
+                    text = if (isAutoCaptured) "FREEZE DIAGNOSTIC CAPTURED" else "SYSTEM DIAGNOSTIC LOG",
+                    color = if (isAutoCaptured) colors.danger else colors.secondary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace,
@@ -764,7 +775,11 @@ fun FreezeReportDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Minule došlo k záseku hlavního vlákna. Zkopíruj tento výpis a pošli ho pro okamžité opravení:",
+                    text = if (isAutoCaptured) {
+                        "Minule došlo k záseku hlavního vlákna. Zkopíruj tento výpis a pošli ho pro okamžité opravení:"
+                    } else {
+                        "Historie pádů/zátuhů ze systému Android a poslední záznam watchdogu:"
+                    },
                     color = colors.textMuted,
                     fontSize = 12.sp
                 )

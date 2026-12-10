@@ -93,6 +93,7 @@ fun CockpitGameScreen(
     audioEngine: SynthAudioEngine,
     hapticController: HapticController,
     freezeWatchdog: FreezeWatchdog,
+    onOpenDiagnostics: (() -> Unit)? = null,
     onUpdateProfile: (PlayerProfile) -> Unit,
     onRunEnded: (HudSnapshot) -> Unit,
     onSaveHighScore: (String) -> Unit,
@@ -158,6 +159,7 @@ fun CockpitGameScreen(
                 }
 
                 if (engine.phase == GamePhase.PLAYING) {
+                    freezeWatchdog.setStage("FRAME_START")
                     freezeWatchdog.beat(
                         mode = engine.mode.name,
                         sector = engine.sector,
@@ -178,18 +180,22 @@ fun CockpitGameScreen(
                 lastFrameNanos = if (engine.phase == GamePhase.PLAYING) frameTimeNanos else 0L
 
                 val input = inputState.consumeForFrame()
+                freezeWatchdog.setStage("ENGINE_STEP")
                 engine.step(dt, input)
 
+                freezeWatchdog.setStage("AUDIO")
                 val sounds = engine.drainSoundEvents()
                 if (sounds.isNotEmpty()) {
                     runCatching { audioEngine.playAll(sounds) }
                 }
 
+                freezeWatchdog.setStage("HAPTICS")
                 val haptics = engine.drainHapticEvents()
                 if (haptics.isNotEmpty()) {
                     runCatching { hapticController.triggerAll(haptics) }
                 }
 
+                freezeWatchdog.setStage("HUD")
                 val phaseChanged = engine.phase != lastPublishedPhase
                 val livesChanged = engine.player.lives != lastPublishedLives
                 if (phaseChanged || livesChanged || (frameTimeNanos - lastHudPublishNanos) >= HUD_PUBLISH_INTERVAL_NS) {
@@ -199,6 +205,7 @@ fun CockpitGameScreen(
                     hud = engine.snapshotHud()
                 }
 
+                freezeWatchdog.setStage("FRAME_END")
                 frameTick.longValue = frameTimeNanos
             }
         }
@@ -244,6 +251,7 @@ fun CockpitGameScreen(
                     renderer = renderer,
                     engine = engine,
                     frameTickProvider = { frameTick.longValue },
+                    onRenderStage = { freezeWatchdog.setStage(it) },
                     hud = hud,
                     profile = profile,
                     foldInfo = foldInfo,
@@ -264,6 +272,7 @@ fun CockpitGameScreen(
                     renderer = renderer,
                     engine = engine,
                     frameTickProvider = { frameTick.longValue },
+                    onRenderStage = { freezeWatchdog.setStage(it) },
                     hud = hud,
                     profile = profile,
                     isWide = foldInfo.isWideScreen,
@@ -332,6 +341,12 @@ fun CockpitGameScreen(
                     showSettings = false
                     showUpdateDialog = true
                 },
+                onOpenDiagnostics = onOpenDiagnostics?.let { openDiag ->
+                    {
+                        showSettings = false
+                        openDiag()
+                    }
+                },
                 onDismiss = { showSettings = false }
             )
         }
@@ -354,6 +369,7 @@ private fun FullScreenEdgeToEdgeLayout(
     renderer: GameRenderer,
     engine: GameEngine,
     frameTickProvider: () -> Long,
+    onRenderStage: (String) -> Unit,
     hud: HudSnapshot,
     profile: PlayerProfile,
     isWide: Boolean,
@@ -386,6 +402,7 @@ private fun FullScreenEdgeToEdgeLayout(
             renderer = renderer,
             engine = engine,
             frameTickProvider = frameTickProvider,
+            onRenderStage = onRenderStage,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -743,6 +760,7 @@ private fun FlexTabletopLayout(
     renderer: GameRenderer,
     engine: GameEngine,
     frameTickProvider: () -> Long,
+    onRenderStage: (String) -> Unit,
     hud: HudSnapshot,
     profile: PlayerProfile,
     foldInfo: FoldLayoutInfo,
@@ -777,6 +795,7 @@ private fun FlexTabletopLayout(
                 renderer = renderer,
                 engine = engine,
                 frameTickProvider = frameTickProvider,
+                onRenderStage = onRenderStage,
                 modifier = Modifier.fillMaxSize()
             )
             FloatingArcadeTopHud(

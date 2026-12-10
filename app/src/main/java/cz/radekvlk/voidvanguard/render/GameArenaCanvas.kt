@@ -83,14 +83,17 @@ fun GameArenaCanvas(
     renderer: GameRenderer,
     engine: GameEngine,
     frameTickProvider: () -> Long,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRenderStage: ((String) -> Unit)? = null
 ) {
     Canvas(modifier = modifier.clipToBounds()) {
         frameTickProvider()
         val w = size.width.toInt()
         val h = size.height.toInt()
         if (w > 0 && h > 0) {
+            onRenderStage?.invoke("RENDER_START")
             renderer.render(drawContext.canvas.nativeCanvas, w, h, engine)
+            onRenderStage?.invoke("RENDER_END")
         }
     }
 }

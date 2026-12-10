@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -58,10 +57,11 @@ class GameRenderer {
     private val horizonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val bunkerBitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val bunkerCaches = ArrayList<CachedBunker>(4)
-    private var cachedHorizonW = -1f
-    private var cachedHorizonH = -1f
+    private var cachedHorizonBitmap: Bitmap? = null
+    private var cachedHorizonW = -1
+    private var cachedHorizonH = -1
+    private val horizonDestRect = RectF()
     private val rect = RectF()
-    private val boltPath = Path()
 
     data class ArenaTransform(
         val widthPx: Float,
@@ -145,13 +145,25 @@ class GameRenderer {
             canvas.drawCircle(px, py, (0.65f + s.layer * 0.35f) * tf.spriteScale, starPaint)
         }
 
-        // Cached curved emerald-teal planetary atmosphere glow along the bottom ~30% of screen
-        val r = maxOf(w * 1.15f, h * 0.95f)
-        val cx = w * 0.5f
-        val cy = h + r * 0.72f
-        if (cachedHorizonW != w || cachedHorizonH != h) {
-            cachedHorizonW = w
-            cachedHorizonH = h
+        // Pre-baked immutable half-res strip for the emerald-teal planetary atmosphere glow + rim.
+        // Avoids per-frame 4000px+ stroked drawCircle + full-screen RadialGradient shader on Vulkan HWUI.
+        val viewW = w.toInt().coerceAtLeast(1)
+        val viewH = h.toInt().coerceAtLeast(1)
+        val existing = cachedHorizonBitmap
+        if (existing == null || existing.isRecycled || cachedHorizonW != viewW || cachedHorizonH != viewH) {
+            val r = maxOf(w * 1.15f, h * 0.95f)
+            val cx = w * 0.5f
+            val cy = h + r * 0.72f
+            val stripTop = (cy - r).toInt().coerceIn(0, (viewH - 1).coerceAtLeast(0))
+            val stripH = (viewH - stripTop).coerceAtLeast(1)
+            val bmpW = (viewW / 2).coerceAtLeast(1)
+            val bmpH = (stripH / 2).coerceAtLeast(1)
+
+            val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val offCanvas = Canvas(bmp)
+            offCanvas.scale(bmpW.toFloat() / viewW.toFloat(), bmpH.toFloat() / stripH.toFloat())
+            offCanvas.translate(0f, -stripTop.toFloat())
+
             horizonPaint.shader = RadialGradient(
                 cx,
                 cy,
@@ -165,13 +177,21 @@ class GameRenderer {
                 floatArrayOf(0.0f, 0.76f, 0.92f, 1.0f),
                 Shader.TileMode.CLAMP
             )
-        }
-        canvas.drawCircle(cx, cy, r, horizonPaint)
+            offCanvas.drawCircle(cx, cy, r, horizonPaint)
 
-        // Whisper-thin curved orbital rim line
-        gridPaint.color = VectorSprites.withAlpha(0xFF38FF9C.toInt(), 52)
-        gridPaint.strokeWidth = 1.5f * tf.spriteScale
-        canvas.drawCircle(cx, cy, r * 0.93f, gridPaint)
+            gridPaint.color = VectorSprites.withAlpha(0xFF38FF9C.toInt(), 52)
+            gridPaint.strokeWidth = 1.5f * tf.spriteScale
+            offCanvas.drawCircle(cx, cy, r * 0.93f, gridPaint)
+
+            cachedHorizonBitmap = bmp
+            cachedHorizonW = viewW
+            cachedHorizonH = viewH
+            horizonDestRect.set(0f, stripTop.toFloat(), w, h)
+        }
+        val horizonBmp = cachedHorizonBitmap
+        if (horizonBmp != null && !horizonBmp.isRecycled) {
+            canvas.drawBitmap(horizonBmp, null, horizonDestRect, bunkerBitmapPaint)
+        }
     }
 
     private fun drawClassicGroundLine(canvas: Canvas, tf: ArenaTransform, playerWorldX: Float) {
@@ -683,20 +703,27 @@ class GameRenderer {
                     canvas.drawCircle(px, py, 3f * s, projCorePaint)
                 }
                 ProjectileKind.ENEMY_SQUIGGLY, ProjectileKind.ENEMY_PLASMA -> {
-                    val boltColor = if (classicStyle) 0xFF66F7FF.toInt() else 0xFF66F7FF.toInt()
-                    boltPath.reset()
-                    boltPath.moveTo(px - 3.6f * s * zigFlip, py - 10f * s)
-                    boltPath.lineTo(px + 3.6f * s * zigFlip, py - 3f * s)
-                    boltPath.lineTo(px - 3.6f * s * zigFlip, py + 3f * s)
-                    boltPath.lineTo(px + 3.6f * s * zigFlip, py + 10f * s)
+                    val boltColor = 0xFF66F7FF.toInt()
+                    val x0 = px - 3.6f * s * zigFlip
+                    val y0 = py - 10f * s
+                    val x1 = px + 3.6f * s * zigFlip
+                    val y1 = py - 3f * s
+                    val x2 = x0
+                    val y2 = py + 3f * s
+                    val x3 = x1
+                    val y3 = py + 10f * s
 
                     boltPaint.color = VectorSprites.withAlpha(if (classicStyle) boltColor else primaryColor, 130)
                     boltPaint.strokeWidth = 6.5f * s
-                    canvas.drawPath(boltPath, boltPaint)
+                    canvas.drawLine(x0, y0, x1, y1, boltPaint)
+                    canvas.drawLine(x1, y1, x2, y2, boltPaint)
+                    canvas.drawLine(x2, y2, x3, y3, boltPaint)
 
                     boltPaint.color = Color.WHITE
                     boltPaint.strokeWidth = 2.2f * s
-                    canvas.drawPath(boltPath, boltPaint)
+                    canvas.drawLine(x0, y0, x1, y1, boltPaint)
+                    canvas.drawLine(x1, y1, x2, y2, boltPaint)
+                    canvas.drawLine(x2, y2, x3, y3, boltPaint)
                 }
                 ProjectileKind.ENEMY_PLUNGER -> {
                     val boltColor = 0xFF38FF9C.toInt()

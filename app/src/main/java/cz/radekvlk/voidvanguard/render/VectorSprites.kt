@@ -298,14 +298,62 @@ class VectorSprites {
         alpha: Int = 255,
         muzzleFlash: Float = 0f
     ) {
-        val hullColor = withAlpha(color, alpha)
-        val whiteCore = withAlpha(Color.WHITE, (alpha * 0.92f).toInt())
+        val cellHalfPx = (scale * 40f).roundToInt().coerceAtLeast(4)
+        val qScale = cellHalfPx / 40f
+        val key = VoxelSpriteKey(
+            matrixId = CANNON_SPRITE_ID,
+            cellHalfPx = cellHalfPx,
+            color = color,
+            glowAlpha = 0,
+            eyeFlash = false,
+            crystal = false
+        )
+        var bmp = spriteCache[key]
+        if (bmp == null || bmp.isRecycled) {
+            val bmpW = ceil(66f * qScale).toInt().coerceAtLeast(2)
+            val bmpH = ceil(58f * qScale).toInt().coerceAtLeast(2)
+            bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val offCanvas = Canvas(bmp)
+            renderClassicCannonRaw(
+                canvas = offCanvas,
+                cx = bmpW * 0.5f,
+                cy = bmpH * 0.5f,
+                scale = qScale,
+                color = color
+            )
+            spriteCache[key] = bmp
+        }
+        bitmapPaint.alpha = alpha.coerceIn(0, 255)
+        canvas.drawBitmap(bmp, cx - bmp.width * 0.5f, cy - bmp.height * 0.5f, bitmapPaint)
+        bitmapPaint.alpha = 255
+
+        // Muzzle flash burst at tip when firing
+        if (muzzleFlash > 0f) {
+            val topY = cy - 19f * scale
+            val intensity = (muzzleFlash / 0.095f).coerceIn(0f, 1f)
+            val flashR = (9f + 7f * intensity) * scale
+            fillPaint.color = withAlpha(color, (150 * intensity).toInt())
+            canvas.drawCircle(cx, topY - 2f * scale, flashR, fillPaint)
+            fillPaint.color = withAlpha(Color.WHITE, (240 * intensity).toInt())
+            canvas.drawCircle(cx, topY - 2f * scale, flashR * 0.48f, fillPaint)
+        }
+    }
+
+    private fun renderClassicCannonRaw(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        scale: Float,
+        color: Int
+    ) {
+        val hullColor = withAlpha(color, 255)
+        val whiteCore = withAlpha(Color.WHITE, 235)
         val baseW = 24f * scale
         val topY = cy - 19f * scale
         val botY = cy + 16f * scale
 
         // Subtle reflection pool underneath cannon
-        fillPaint.color = withAlpha(color, (alpha * 0.22f).toInt())
+        fillPaint.color = withAlpha(color, 56)
         canvas.drawOval(cx - baseW * 1.25f, botY - 2f * scale, cx + baseW * 1.25f, botY + 9f * scale, fillPaint)
 
         // Stepped armored 1978 silhouette (outer hull)
@@ -323,12 +371,12 @@ class VectorSprites {
         path.lineTo(cx - 3.8f * scale, cy - 8f * scale)
         path.close()
 
-        fillPaint.color = withAlpha(color, (alpha * 0.28f).toInt())
+        fillPaint.color = withAlpha(color, 71)
         canvas.drawPath(path, fillPaint)
-        glowPaint.color = withAlpha(color, (alpha * 0.45f).toInt())
+        glowPaint.color = withAlpha(color, 115)
         glowPaint.strokeWidth = 8.5f * scale
         canvas.drawPath(path, glowPaint)
-        strokePaint.color = withAlpha(blendTowardWhite(hullColor, 0.35f), alpha)
+        strokePaint.color = blendTowardWhite(hullColor, 0.35f)
         strokePaint.strokeWidth = 2.4f * scale
         canvas.drawPath(path, strokePaint)
 
@@ -340,7 +388,7 @@ class VectorSprites {
         path.lineTo(cx - 14f * scale, cy + 12f * scale)
         path.lineTo(cx - 8.5f * scale, cy + 2f * scale)
         path.close()
-        fillPaint.color = withAlpha(color, (alpha * 0.58f).toInt())
+        fillPaint.color = withAlpha(color, 148)
         canvas.drawPath(path, fillPaint)
 
         fillPaint.color = whiteCore
@@ -353,16 +401,6 @@ class VectorSprites {
             1.5f * scale,
             fillPaint
         )
-
-        // Muzzle flash burst at tip when firing
-        if (muzzleFlash > 0f) {
-            val intensity = (muzzleFlash / 0.095f).coerceIn(0f, 1f)
-            val flashR = (9f + 7f * intensity) * scale
-            fillPaint.color = withAlpha(color, (150 * intensity).toInt())
-            canvas.drawCircle(cx, topY - 2f * scale, flashR, fillPaint)
-            fillPaint.color = withAlpha(Color.WHITE, (240 * intensity).toInt())
-            canvas.drawCircle(cx, topY - 2f * scale, flashR * 0.48f, fillPaint)
-        }
     }
 
     fun drawClassicMiniCannonIcon(
@@ -1380,17 +1418,39 @@ class VectorSprites {
         val color = pu.type.accentArgb.toInt()
         val r = pu.radius * scale
         if (pu.type == PowerUpType.STAR_CORE) {
-            path.reset()
-            path.moveTo(cx, cy - r * 0.9f)
-            path.lineTo(cx + r * 0.75f, cy)
-            path.lineTo(cx, cy + r * 0.9f)
-            path.lineTo(cx - r * 0.75f, cy)
-            path.close()
-            fillPaint.color = withAlpha(color, 195)
-            canvas.drawPath(path, fillPaint)
-            strokePaint.color = Color.WHITE
-            strokePaint.strokeWidth = 1.6f * scale
-            canvas.drawPath(path, strokePaint)
+            val cellHalfPx = (r * 2f).roundToInt().coerceAtLeast(4)
+            val qR = cellHalfPx * 0.5f
+            val key = VoxelSpriteKey(
+                matrixId = STAR_CORE_SPRITE_ID,
+                cellHalfPx = cellHalfPx,
+                color = color,
+                glowAlpha = 0,
+                eyeFlash = false,
+                crystal = false
+            )
+            var bmp = spriteCache[key]
+            if (bmp == null || bmp.isRecycled) {
+                val pad = ceil(maxOf(3f * scale, qR * 0.15f)).coerceAtLeast(2f)
+                val bmpW = ceil(qR * 1.6f + pad * 2f).toInt().coerceAtLeast(2)
+                val bmpH = ceil(qR * 1.9f + pad * 2f).toInt().coerceAtLeast(2)
+                bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                val offCanvas = Canvas(bmp)
+                val bx = bmpW * 0.5f
+                val by = bmpH * 0.5f
+                path.reset()
+                path.moveTo(bx, by - qR * 0.9f)
+                path.lineTo(bx + qR * 0.75f, by)
+                path.lineTo(bx, by + qR * 0.9f)
+                path.lineTo(bx - qR * 0.75f, by)
+                path.close()
+                fillPaint.color = withAlpha(color, 195)
+                offCanvas.drawPath(path, fillPaint)
+                strokePaint.color = Color.WHITE
+                strokePaint.strokeWidth = 1.6f * (qR / pu.radius.coerceAtLeast(1f))
+                offCanvas.drawPath(path, strokePaint)
+                spriteCache[key] = bmp
+            }
+            canvas.drawBitmap(bmp, cx - bmp.width * 0.5f, cy - bmp.height * 0.5f, bitmapPaint)
             return
         }
 
@@ -1404,6 +1464,8 @@ class VectorSprites {
 
     companion object {
         private const val MAX_SPRITE_CACHE_ENTRIES = 64
+        private const val CANNON_SPRITE_ID = -1001
+        private const val STAR_CORE_SPRITE_ID = -1002
 
         fun withAlpha(argb: Int, alpha: Int): Int {
             val a = alpha.coerceIn(0, 255)

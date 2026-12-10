@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,6 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cz.radekvlk.voidvanguard.audio.SynthAudioEngine
 import cz.radekvlk.voidvanguard.data.FreezeWatchdog
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
@@ -102,9 +106,28 @@ class MainActivity : ComponentActivity() {
             var showSettings by remember { mutableStateOf(false) }
             var showUpdateDialog by remember { mutableStateOf(false) }
             var freezeReportToShow by remember {
-                mutableStateOf(
-                    if (FreezeWatchdog.hasUnreadReport(this)) FreezeWatchdog.loadLastReport(this) else null
+                mutableStateOf<Pair<String, Boolean>?>(
+                    if (FreezeWatchdog.hasUnreadReport(this)) {
+                        FreezeWatchdog.buildCombinedDiagnosticReport(this) to true
+                    } else {
+                        null
+                    }
                 )
+            }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME &&
+                        freezeReportToShow == null &&
+                        FreezeWatchdog.hasUnreadReport(this@MainActivity)
+                    ) {
+                        freezeReportToShow = FreezeWatchdog.buildCombinedDiagnosticReport(this@MainActivity) to true
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                }
             }
             var lastMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
             var lastStartSector by remember { mutableIntStateOf(1) }
@@ -327,6 +350,9 @@ class MainActivity : ComponentActivity() {
                             audioEngine = audioEngine,
                             hapticController = hapticController,
                             freezeWatchdog = freezeWatchdog,
+                            onOpenDiagnostics = {
+                                freezeReportToShow = FreezeWatchdog.buildCombinedDiagnosticReport(this@MainActivity) to false
+                            },
                             onUpdateProfile = updateProfile,
                             onRunEnded = { hud ->
                                 if (LeaderboardLogic.isNewTopRecord(leaderboardEntries, hud.mode, hud.score)) {
@@ -376,6 +402,10 @@ class MainActivity : ComponentActivity() {
                             showSettings = false
                             showUpdateDialog = true
                         },
+                        onOpenDiagnostics = {
+                            showSettings = false
+                            freezeReportToShow = FreezeWatchdog.buildCombinedDiagnosticReport(this@MainActivity) to false
+                        },
                         onDismiss = { showSettings = false }
                     )
                 }
@@ -390,8 +420,9 @@ class MainActivity : ComponentActivity() {
                 val pendingReport = freezeReportToShow
                 if (pendingReport != null) {
                     FreezeReportDialog(
-                        report = pendingReport,
+                        report = pendingReport.first,
                         profile = profile,
+                        isAutoCaptured = pendingReport.second,
                         onDismiss = {
                             FreezeWatchdog.markRead(this@MainActivity)
                             freezeReportToShow = null
