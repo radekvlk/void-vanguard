@@ -94,6 +94,7 @@ fun CockpitGameScreen(
     hapticController: HapticController,
     freezeWatchdog: FreezeWatchdog,
     onOpenDiagnostics: (() -> Unit)? = null,
+    onPhaseChanged: ((GamePhase) -> Unit)? = null,
     onUpdateProfile: (PlayerProfile) -> Unit,
     onRunEnded: (HudSnapshot) -> Unit,
     onSaveHighScore: (String) -> Unit,
@@ -226,6 +227,7 @@ fun CockpitGameScreen(
 
     // Persist star cores & high score once when run finishes
     LaunchedEffect(hud.phase) {
+        onPhaseChanged?.invoke(hud.phase)
         if (hud.phase == GamePhase.PAUSED || hud.phase == GamePhase.SECTOR_CLEAR) {
             audioEngine.stopUfoLoop()
         }

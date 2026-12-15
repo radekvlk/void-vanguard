@@ -72,6 +72,7 @@ data class PlayerProfile(
     val dragSensitivity: Float = 1.15f,
     val hapticsEnabled: Boolean = true,
     val sfxEnabled: Boolean = true,
+    val musicEnabled: Boolean = true,
     val screenShakeEnabled: Boolean = true
 )
 

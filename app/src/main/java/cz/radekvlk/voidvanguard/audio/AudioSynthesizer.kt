@@ -3,15 +3,14 @@ package cz.radekvlk.voidvanguard.audio
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
-import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
  * Pure-Kotlin procedural DSP synthesizer (zero Android dependencies, JVM-testable).
- * Produces layered, physically inspired gunfire, kinetic impacts, multi-stage explosions,
- * and supporting arcade sound effects at 44.1 kHz.
+ * Produces realistic, phone-speaker-audible & headphone-rich gunfire, kinetic impacts,
+ * 4-pole filtered explosions with discrete shrapnel micro-bursts, and supporting arcade SFX at 44.1 kHz.
  */
 object AudioSynthesizer {
 
@@ -43,6 +42,17 @@ object AudioSynthesizer {
         fun nextWhite(): Double = rng.nextDouble() * 2.0 - 1.0
     }
 
+    private class BrownNoise(seed: Int) {
+        private val rng = Random(seed)
+        private var state = 0.0
+
+        fun next(): Double {
+            val white = rng.nextDouble() * 2.0 - 1.0
+            state = (state * 0.985 + white * 0.12).coerceIn(-1.0, 1.0)
+            return state
+        }
+    }
+
     private class StateVariableFilter {
         private var low = 0.0
         private var band = 0.0
@@ -63,6 +73,70 @@ object AudioSynthesizer {
         fun high(): Double = high
     }
 
+    /**
+     * Two cascaded 2-pole SVF low-pass stages (24 dB/oct) for smooth, hiss-free fireball roars.
+     */
+    private class LowPassCascade4 {
+        private val stage1 = StateVariableFilter()
+        private val stage2 = StateVariableFilter()
+
+        fun process(input: Double, cutoffHz: Double, damping: Double = 0.78): Double {
+            val s1 = stage1.process(input, cutoffHz, damping)
+            return stage2.process(s1, cutoffHz, damping)
+        }
+    }
+
+    private data class BurstEvent(
+        val startSample: Int,
+        val lengthSamples: Int,
+        val centerHz: Double,
+        val amp: Double
+    )
+
+    private fun renderMicroBursts(
+        totalSamples: Int,
+        seed: Int,
+        burstCount: Int,
+        startSec: Double,
+        endSec: Double,
+        minFreq: Double,
+        maxFreq: Double,
+        minDurSec: Double = 0.003,
+        maxDurSec: Double = 0.014,
+        damping: Double = 0.45
+    ): DoubleArray {
+        val out = DoubleArray(totalSamples)
+        val rng = Random(seed)
+        val svf = StateVariableFilter()
+        val events = ArrayList<BurstEvent>(burstCount)
+        val spanSec = (endSec - startSec).coerceAtLeast(0.01)
+
+        for (b in 0 until burstCount) {
+            val frac = rng.nextDouble()
+            // Slightly bias events earlier in the window
+            val onsetSec = startSec + spanSec * (frac * frac * 0.55 + frac * 0.45)
+            val startSample = (onsetSec * SAMPLE_RATE).toInt().coerceIn(0, (totalSamples - 1).coerceAtLeast(0))
+            val durSec = minDurSec + rng.nextDouble() * (maxDurSec - minDurSec)
+            val lengthSamples = (durSec * SAMPLE_RATE).toInt().coerceAtLeast(32)
+            val centerHz = minFreq + rng.nextDouble() * (maxFreq - minFreq)
+            val amp = (0.45 + rng.nextDouble() * 0.55) * exp(-1.6 * frac)
+            events += BurstEvent(startSample, lengthSamples, centerHz, amp)
+        }
+
+        for (ev in events) {
+            val end = (ev.startSample + ev.lengthSamples).coerceAtMost(totalSamples)
+            val len = (end - ev.startSample).coerceAtLeast(1)
+            for (k in 0 until len) {
+                val u = k.toDouble() / len
+                val env = sin(minOf(1.0, u * 5.0) * PI * 0.5) * exp(-4.8 * u)
+                val white = rng.nextDouble() * 2.0 - 1.0
+                svf.process(white, ev.centerHz, damping = damping)
+                out[ev.startSample + k] += svf.band() * env * ev.amp
+            }
+        }
+        return out
+    }
+
     private fun envelope(i: Int, total: Int, attackSamples: Int = 64): Double {
         val att = if (i < attackSamples && attackSamples > 0) i.toDouble() / attackSamples else 1.0
         val relStart = (total * 0.86).toInt()
@@ -74,13 +148,16 @@ object AudioSynthesizer {
         return att * rel
     }
 
+    /**
+     * 6-tap damped acoustic reflection network for natural hangar / outdoor decay.
+     */
     private fun addRealisticReverb(
         buf: DoubleArray,
-        wet: Double = 0.24,
-        damping: Double = 0.36
+        wet: Double = 0.28,
+        damping: Double = 0.34
     ): DoubleArray {
-        val tapDelaysMs = doubleArrayOf(13.0, 29.0, 47.0, 79.0)
-        val tapGains = doubleArrayOf(0.55, 0.42, 0.30, 0.20)
+        val tapDelaysMs = doubleArrayOf(13.0, 27.0, 43.0, 67.0, 97.0, 139.0)
+        val tapGains = doubleArrayOf(0.52, 0.41, 0.32, 0.24, 0.17, 0.11)
         val out = buf.copyOf()
         for (tIdx in tapDelaysMs.indices) {
             val delaySamples = (SAMPLE_RATE * tapDelaysMs[tIdx] / 1000.0).toInt().coerceAtLeast(1)
@@ -107,7 +184,7 @@ object AudioSynthesizer {
     private fun removeDcAndNormalize(
         buf: DoubleArray,
         targetPeak: Double = 0.88,
-        drive: Double = 1.45,
+        drive: Double = 1.50,
         applyDcBlock: Boolean = true
     ): ShortArray {
         val work = DoubleArray(buf.size)
@@ -133,15 +210,14 @@ object AudioSynthesizer {
         val norm = tanh(drive)
         for (i in work.indices) {
             val v = work[i]
-            // Subtle asymmetric warmth followed by soft-clipping tanh
-            val asym = v + 0.06 * v * v
+            val asym = v + 0.05 * v * v
             val s = tanh(asym * drive) / norm
             shaped[i] = s
             val a = abs(s)
             if (a > maxAbs) maxAbs = a
         }
 
-        val gain = (targetPeak / maxAbs).coerceAtMost(3.2)
+        val gain = (targetPeak / maxAbs).coerceAtMost(3.4)
         val out = ShortArray(shaped.size)
         for (i in shaped.indices) {
             out[i] = (shaped[i] * gain * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
@@ -154,227 +230,257 @@ object AudioSynthesizer {
     // =========================================================================
 
     fun synthClassicLaser(): ShortArray {
-        // Tactical kinetic/plasma autocannon bark (~0.135s):
-        // 4ms breech click + supersonic crack + chesty muzzle thump + resonant blast + gas tail
-        val count = (SAMPLE_RATE * 0.135f).toInt()
+        // Heavy kinetic / plasma autocannon (~0.21s):
+        // 3ms metallic breech snap + supersonic muzzle crack + chesty barrel thump + 4-pole pressure tail
+        val count = (SAMPLE_RATE * 0.21f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(1978)
+        val pink = PinkNoise(1978)
+        val brown = BrownNoise(1980)
         val crackSvf = StateVariableFilter()
-        val blastSvf = StateVariableFilter()
+        val tailLp4 = LowPassCascade4()
         var thumpPhase = 0.0
+        var bP1 = 0.0
+        var bP2 = 0.0
+        var bP3 = 0.0
 
         for (i in 0 until count) {
-            val t = i.toDouble() / count
             val sec = i.toDouble() / SAMPLE_RATE
+            val pN = pink.next()
+            val bN = brown.next()
+            val wN = pink.nextWhite()
 
-            // Sharp mechanical breech/bolt snap (0-4ms) + supersonic crack
-            val white = noise.nextWhite()
-            val pink = noise.next()
-            crackSvf.process(white, 2900.0 + 1800.0 * exp(-sec * 160.0), damping = 0.65)
-            val breech = crackSvf.high() * exp(-sec * 360.0) * 0.95
+            // 3ms metallic breech mechanical snap (2.1 / 3.3 / 4.9 kHz)
+            bP1 += 2.0 * PI * 2100.0 / SAMPLE_RATE
+            bP2 += 2.0 * PI * 3320.0 / SAMPLE_RATE
+            bP3 += 2.0 * PI * 4940.0 / SAMPLE_RATE
+            val breech = (sin(bP1) * 0.5 + sin(bP2) * 0.35 + sin(bP3) * 0.25) * exp(-sec * 420.0) * 0.72
 
-            // Low-mid muzzle thump (185 -> 58 Hz) with 2nd/3rd harmonics for phone speakers
-            val thumpFreq = 58.0 + 127.0 * exp(-sec * 75.0)
-            thumpPhase += 2.0 * PI * thumpFreq / SAMPLE_RATE
-            val thump = (sin(thumpPhase) * 0.68 + sin(2.0 * thumpPhase) * 0.24 + sin(3.0 * thumpPhase) * 0.10) *
-                exp(-sec * 34.0) * 0.95
+            // Supersonic muzzle crack (900-3200 Hz)
+            crackSvf.process(pN * 0.75 + wN * 0.35, 900.0 + 2300.0 * exp(-sec * 62.0), damping = 0.50)
+            val crack = crackSvf.band() * exp(-sec * 36.0) * 1.15
 
-            // Pressurized resonant muzzle blast (~950 Hz sweeping down)
-            val blastCut = 380.0 + 1150.0 * exp(-sec * 38.0)
-            blastSvf.process(pink, blastCut, damping = 0.52)
-            val muzzleBlast = blastSvf.band() * exp(-sec * 24.0) * 1.15
+            // Phone-audible chesty barrel punch (230 -> 78 Hz + 2nd/3rd harmonics)
+            val punchFreq = 78.0 + 152.0 * exp(-sec * 68.0)
+            thumpPhase += 2.0 * PI * punchFreq / SAMPLE_RATE
+            val punch = (sin(thumpPhase) * 0.68 + sin(2.0 * thumpPhase) * 0.28 + sin(3.0 * thumpPhase) * 0.14) *
+                exp(-sec * 24.0) * 1.05
 
-            // Short pressurized gas hiss tail
-            val gasTail = pink * exp(-sec * 28.0) * 0.28
+            // 4-pole filtered pressurized barrel tail (no static hiss)
+            val tailCut = 260.0 + 1700.0 * exp(-sec * 26.0)
+            val tail = tailLp4.process(bN * 0.7 + pN * 0.45, tailCut, damping = 0.76) * exp(-sec * 16.0) * 0.85
 
-            buf[i] = (breech + thump + muzzleBlast + gasTail) * envelope(i, count, 18)
+            buf[i] = (breech + crack + punch + tail) * envelope(i, count, 14)
         }
-        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.18, damping = 0.42), targetPeak = 0.88, drive = 1.65)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.24, damping = 0.42), targetPeak = 0.90, drive = 1.70)
     }
 
     fun synthSciFiBlaster(): ShortArray {
-        // High-energy pulse autocannon (~0.135s):
-        // Crisp bolt transient + recoil thump (210->62Hz) + sweeping ionized air crackle + damped EM undertone
-        val count = (SAMPLE_RATE * 0.135f).toInt()
+        // Cinematic starfighter pulse cannon (~0.20s):
+        // Physical bolt trigger snap + tight ionized air crack + punchy mid-bass recoil + damped body
+        val count = (SAMPLE_RATE * 0.20f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(2026)
+        val pink = PinkNoise(2026)
+        val brown = BrownNoise(2027)
         val crackSvf = StateVariableFilter()
-        val airSvf = StateVariableFilter()
-        var thumpPhase = 0.0
-        var emPhase = 0.0
+        val bodyLp4 = LowPassCascade4()
+        var recoilPhase = 0.0
+        var coilPhase = 0.0
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
-            val pink = noise.next()
+            val pN = pink.next()
+            val bN = brown.next()
+            val wN = pink.nextWhite()
 
-            // Bolt transient
-            crackSvf.process(white, 3400.0, damping = 0.70)
-            val bolt = crackSvf.high() * exp(-sec * 280.0) * 0.85
+            // Crisp physical bolt snap
+            val snap = wN * exp(-sec * 380.0) * 0.55
 
-            // Recoil punch (210 -> 62 Hz)
-            val punchFreq = 62.0 + 148.0 * exp(-sec * 82.0)
-            thumpPhase += 2.0 * PI * punchFreq / SAMPLE_RATE
-            val recoil = (sin(thumpPhase) * 0.70 + sin(2.0 * thumpPhase) * 0.26) * exp(-sec * 30.0) * 0.90
+            // Tight ionized pressure crack (2600 -> 520 Hz)
+            crackSvf.process(pN * 0.8 + wN * 0.25, 520.0 + 2080.0 * exp(-sec * 42.0), damping = 0.46)
+            val airCrack = crackSvf.band() * exp(-sec * 28.0) * 1.10
 
-            // Ionized-air bandpass crackle (3600 -> 650 Hz)
-            val airCut = 650.0 + 2950.0 * exp(-sec * 32.0)
-            airSvf.process(pink + white * 0.35, airCut, damping = 0.48)
-            val ionizedAir = airSvf.band() * exp(-sec * 22.0) * 1.05
+            // Punchy mid-bass recoil (210 -> 72 Hz)
+            val recoilFreq = 72.0 + 138.0 * exp(-sec * 74.0)
+            recoilPhase += 2.0 * PI * recoilFreq / SAMPLE_RATE
+            val recoil = (sin(recoilPhase) * 0.70 + sin(2.0 * recoilPhase) * 0.28 + sin(3.0 * recoilPhase) * 0.12) *
+                exp(-sec * 26.0) * 1.02
 
-            // Dark damped EM coil undertone
-            val emFreq = 165.0 + 95.0 * exp(-sec * 40.0)
-            emPhase += 2.0 * PI * emFreq / SAMPLE_RATE
-            val emBody = tanh(sin(emPhase) * 1.6) * exp(-sec * 28.0) * 0.32
+            // Warm damped magnetic coil bite (low-frequency, never whistling)
+            val coilFreq = 185.0 + 115.0 * exp(-sec * 48.0)
+            coilPhase += 2.0 * PI * coilFreq / SAMPLE_RATE
+            val coil = tanh(sin(coilPhase) * 1.7) * exp(-sec * 25.0) * 0.28
 
-            buf[i] = (bolt + recoil + ionizedAir + emBody) * envelope(i, count, 20)
+            // Smooth 4-pole acoustic discharge tail
+            val tail = bodyLp4.process(bN * 0.75 + pN * 0.35, 320.0 + 1350.0 * exp(-sec * 24.0)) *
+                exp(-sec * 18.0) * 0.82
+
+            buf[i] = (snap + airCrack + recoil + coil + tail) * envelope(i, count, 14)
         }
-        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.19, damping = 0.45), targetPeak = 0.88, drive = 1.60)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.24, damping = 0.42), targetPeak = 0.90, drive = 1.65)
     }
 
     fun synthSpreadBlaster(): ShortArray {
-        // Heavy flak / scattergun blast (~0.18s):
-        // Wide explosive crack + deep recoil boom (160->44Hz) + broad blast roar + staggered pellet scatter
-        val count = (SAMPLE_RATE * 0.18f).toInt()
+        // Heavy flak / combat scattergun (~0.26s):
+        // Wide explosive crack + deep recoil boom + 4-pole blast roar + discrete pellet/shell scatter bursts
+        val count = (SAMPLE_RATE * 0.26f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(3131)
-        val roarSvf = StateVariableFilter()
-        val scatterSvf = StateVariableFilter()
+        val pink = PinkNoise(3131)
+        val brown = BrownNoise(3132)
+        val roarLp4 = LowPassCascade4()
+        val crackSvf = StateVariableFilter()
+        val scatter = renderMicroBursts(
+            totalSamples = count,
+            seed = 3139,
+            burstCount = 12,
+            startSec = 0.008,
+            endSec = 0.095,
+            minFreq = 1100.0,
+            maxFreq = 3200.0,
+            minDurSec = 0.003,
+            maxDurSec = 0.009,
+            damping = 0.50
+        )
         var boomPhase = 0.0
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
-            val pink = noise.next()
+            val pN = pink.next()
+            val bN = brown.next()
+            val wN = pink.nextWhite()
 
-            // Deep recoil boom
-            val boomFreq = 44.0 + 116.0 * exp(-sec * 55.0)
+            crackSvf.process(wN * 0.6 + pN * 0.5, 2100.0, damping = 0.55)
+            val blastCrack = crackSvf.band() * exp(-sec * 65.0) * 1.05
+
+            val boomFreq = 52.0 + 123.0 * exp(-sec * 44.0)
             boomPhase += 2.0 * PI * boomFreq / SAMPLE_RATE
-            val boom = (sin(boomPhase) * 0.72 + sin(2.0 * boomPhase) * 0.28 + sin(3.0 * boomPhase) * 0.14) *
-                exp(-sec * 21.0) * 1.05
+            val boom = (sin(boomPhase) * 0.70 + sin(2.0 * boomPhase) * 0.30 + sin(3.0 * boomPhase) * 0.14) *
+                exp(-sec * 17.0) * 1.12
 
-            // Broad blast roar
-            val roarCut = 320.0 + 2200.0 * exp(-sec * 22.0)
-            roarSvf.process(pink * 0.85 + white * 0.25, roarCut, damping = 0.65)
-            val roar = (roarSvf.low() * 0.55 + roarSvf.band() * 0.85) * exp(-sec * 16.0)
+            val roarCut = 220.0 + 1900.0 * exp(-sec * 18.0)
+            val roar = roarLp4.process(bN * 0.75 + pN * 0.45, roarCut, damping = 0.78) * exp(-sec * 13.0) * 1.05
 
-            // Wide initial crack + staggered shell/pellet scatter micro-impulses
-            val initCrack = white * exp(-sec * 190.0) * 0.75
-            val scatterEnv = if (sec in 0.015..0.085) {
-                val gate = if (abs(white) > 0.72) 1.0 else 0.15
-                gate * exp(-(sec - 0.015) * 32.0)
-            } else {
-                0.0
-            }
-            scatterSvf.process(white, 2400.0, damping = 0.55)
-            val scatter = scatterSvf.band() * scatterEnv * 0.65
-
-            buf[i] = (boom + roar + initCrack + scatter) * envelope(i, count, 22)
+            buf[i] = (blastCrack + boom + roar + scatter[i] * 0.68) * envelope(i, count, 16)
         }
-        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.22, damping = 0.38), targetPeak = 0.90, drive = 1.65)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.26, damping = 0.38), targetPeak = 0.91, drive = 1.70)
     }
 
     fun synthRailgun(): ShortArray {
-        // Hypervelocity electromagnetic railgun (~0.36s):
-        // Ear-snapping supersonic shockwave crack + deep capacitor discharge boom + plasma arc + metallic barrel ring
-        val count = (SAMPLE_RATE * 0.36f).toInt()
+        // Hypervelocity electromagnetic railgun (~0.50s):
+        // Thunderous supersonic whip-crack + massive coil discharge thump + metallic rail ring + hangar echo tail
+        val count = (SAMPLE_RATE * 0.50f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(7007)
+        val pink = PinkNoise(7007)
+        val brown = BrownNoise(7008)
         val crackSvf = StateVariableFilter()
-        val arcSvf = StateVariableFilter()
+        val bodyLp4 = LowPassCascade4()
         var subPhase = 0.0
-        var ringP1 = 0.0
-        var ringP2 = 0.0
-        var ringP3 = 0.0
+        var r1 = 0.0
+        var r2 = 0.0
+        var r3 = 0.0
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
-            val pink = noise.next()
+            val pN = pink.next()
+            val bN = brown.next()
+            val wN = pink.nextWhite()
 
-            // 0-10ms supersonic shockwave crack
-            crackSvf.process(white, 3800.0, damping = 0.6)
-            val shockCrack = (crackSvf.high() * 0.8 + white * 0.45) * exp(-sec * 185.0) * 1.15
+            // Thunderous supersonic whip-crack
+            crackSvf.process(wN * 0.65 + pN * 0.55, 1400.0 + 2600.0 * exp(-sec * 85.0), damping = 0.48)
+            val whipCrack = (crackSvf.band() * 0.95 + wN * exp(-sec * 220.0) * 0.55) * exp(-sec * 22.0) * 1.18
 
-            // Deep capacitor discharge boom (140 -> 32 Hz)
-            val subFreq = 32.0 + 108.0 * exp(-sec * 24.0)
+            // Massive coil discharge thump (155 -> 36 Hz)
+            val subFreq = 36.0 + 119.0 * exp(-sec * 22.0)
             subPhase += 2.0 * PI * subFreq / SAMPLE_RATE
-            val boom = (sin(subPhase) * 0.72 + sin(2.0 * subPhase) * 0.28) * exp(-sec * 11.0) * 0.95
+            val thump = (sin(subPhase) * 0.70 + sin(2.0 * subPhase) * 0.28 + sin(3.0 * subPhase) * 0.14) *
+                exp(-sec * 8.5) * 1.05
 
-            // Plasma arc sizzle
-            val arcCut = 520.0 + 3200.0 * exp(-sec * 11.0)
-            arcSvf.process(pink + white * 0.3, arcCut, damping = 0.45)
-            val arc = arcSvf.band() * exp(-sec * 9.5) * 0.75
+            // 4-pole rolling thunder tail
+            val body = bodyLp4.process(bN * 0.75 + pN * 0.45, 190.0 + 2200.0 * exp(-sec * 9.5), damping = 0.76) *
+                exp(-sec * 6.8) * 0.95
 
-            // Damped inharmonic metallic barrel ring (1.0, 1.58, 2.31)
-            ringP1 += 2.0 * PI * 640.0 / SAMPLE_RATE
-            ringP2 += 2.0 * PI * (640.0 * 1.58) / SAMPLE_RATE
-            ringP3 += 2.0 * PI * (640.0 * 2.31) / SAMPLE_RATE
-            val ring = (sin(ringP1) * 0.55 + sin(ringP2) * 0.30 + sin(ringP3) * 0.15) *
-                exp(-sec * 13.0) * 0.26
+            // Damped metallic rail ring (1.0, 1.58, 2.31)
+            r1 += 2.0 * PI * 610.0 / SAMPLE_RATE
+            r2 += 2.0 * PI * (610.0 * 1.58) / SAMPLE_RATE
+            r3 += 2.0 * PI * (610.0 * 2.31) / SAMPLE_RATE
+            val ring = (sin(r1) * 0.55 + sin(r2) * 0.30 + sin(r3) * 0.15) * exp(-sec * 11.0) * 0.24
 
-            buf[i] = (shockCrack + boom + arc + ring) * envelope(i, count, 16)
+            buf[i] = (whipCrack + thump + body + ring) * envelope(i, count, 14)
         }
-        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.26, damping = 0.35), targetPeak = 0.90, drive = 1.70)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.32, damping = 0.34), targetPeak = 0.92, drive = 1.72)
     }
 
     fun synthMissileWhoosh(): ShortArray {
-        // Realistic rocket launch (~0.26s):
-        // Tube-launch pop/thump + dual sweeping bandpass turbulent thruster exhaust
-        val count = (SAMPLE_RATE * 0.26f).toInt()
+        // Rocket launch (~0.36s):
+        // Launch-tube pneumatic THOOM + roaring turbulent rocket afterburner plume + flame flutter
+        val count = (SAMPLE_RATE * 0.36f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(2323)
-        val thrustLowSvf = StateVariableFilter()
-        val thrustHighSvf = StateVariableFilter()
-        var popPhase = 0.0
+        val pink = PinkNoise(2323)
+        val brown = BrownNoise(2324)
+        val plumeLp4 = LowPassCascade4()
+        val hissSvf = StateVariableFilter()
+        val crackle = renderMicroBursts(
+            totalSamples = count,
+            seed = 2329,
+            burstCount = 14,
+            startSec = 0.03,
+            endSec = 0.30,
+            minFreq = 900.0,
+            maxFreq = 2600.0,
+            minDurSec = 0.004,
+            maxDurSec = 0.011,
+            damping = 0.52
+        )
+        var thoomPhase = 0.0
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
             val t = i.toDouble() / count
-            val pink = noise.next()
-            val white = noise.nextWhite()
+            val pN = pink.next()
+            val bN = brown.next()
 
-            // Tube launch pneumatic thump
-            val popFreq = 75.0 + 115.0 * exp(-sec * 65.0)
-            popPhase += 2.0 * PI * popFreq / SAMPLE_RATE
-            val pop = sin(popPhase) * exp(-sec * 36.0) * 0.75
+            // Launch tube pneumatic THOOM (190 -> 62 Hz)
+            val thoomFreq = 62.0 + 128.0 * exp(-sec * 52.0)
+            thoomPhase += 2.0 * PI * thoomFreq / SAMPLE_RATE
+            val thoom = (sin(thoomPhase) * 0.72 + sin(2.0 * thoomPhase) * 0.26) * exp(-sec * 24.0) * 0.88
 
-            // Roaring turbulent rocket plume
-            val lowCut = 260.0 + 420.0 * t
-            val highCut = 900.0 + 1850.0 * sin(minOf(1.0, t * 1.4) * PI * 0.5)
-            thrustLowSvf.process(pink, lowCut, damping = 0.65)
-            thrustHighSvf.process(pink * 0.7 + white * 0.3, highCut, damping = 0.55)
-            val plumeEnv = (1.0 - exp(-sec * 42.0)) * exp(-sec * 7.5)
-            val plume = (thrustLowSvf.low() * 0.75 + thrustHighSvf.band() * 0.85) * plumeEnv * 1.2
+            // Roaring afterburner plume sweeping through Doppler bandpass
+            val plumeEnv = (1.0 - exp(-sec * 36.0)) * exp(-sec * 5.2)
+            val lpCut = 260.0 + 780.0 * sin(minOf(1.0, t * 1.3) * PI * 0.5)
+            val plumeLow = plumeLp4.process(bN * 0.85 + pN * 0.35, lpCut, damping = 0.74)
+            hissSvf.process(pN, 820.0 + 1450.0 * (1.0 - t * 0.45), damping = 0.55)
+            val plume = (plumeLow * 0.90 + hissSvf.band() * 0.65) * plumeEnv * 1.25
 
-            buf[i] = (pop + plume) * envelope(i, count, 32)
+            buf[i] = (thoom + plume + crackle[i] * 0.45) * envelope(i, count, 28)
         }
-        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.20, damping = 0.40), targetPeak = 0.84, drive = 1.45)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.24, damping = 0.38), targetPeak = 0.88, drive = 1.55)
     }
 
     fun synthEnemyZap(): ShortArray {
-        // Tight dark enemy plasma crack/spit (~0.075s) - no high cartoon chirp
-        val count = (SAMPLE_RATE * 0.075f).toInt()
+        // Distant enemy flak/plasma pop (~0.11s) - grounded, distinct, never shrill
+        val count = (SAMPLE_RATE * 0.11f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(404)
+        val pink = PinkNoise(404)
+        val brown = BrownNoise(405)
         val svf = StateVariableFilter()
+        val lp4 = LowPassCascade4()
         var bodyPhase = 0.0
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
-            val pink = noise.next()
-            val white = noise.nextWhite()
-            val cut = 520.0 + 1400.0 * exp(-sec * 55.0)
-            svf.process(pink + white * 0.25, cut, damping = 0.52)
-            val crack = svf.band() * exp(-sec * 42.0) * 0.95
+            val pN = pink.next()
+            val bN = brown.next()
 
-            val bodyFreq = 145.0 + 210.0 * exp(-sec * 80.0)
+            svf.process(pN, 480.0 + 1150.0 * exp(-sec * 48.0), damping = 0.54)
+            val pop = svf.band() * exp(-sec * 34.0) * 0.95
+
+            val bodyFreq = 95.0 + 160.0 * exp(-sec * 70.0)
             bodyPhase += 2.0 * PI * bodyFreq / SAMPLE_RATE
-            val body = sin(bodyPhase) * exp(-sec * 48.0) * 0.62
+            val body = (sin(bodyPhase) * 0.72 + sin(2.0 * bodyPhase) * 0.24) * exp(-sec * 36.0) * 0.78
 
-            buf[i] = (crack + body) * envelope(i, count, 18)
+            val tail = lp4.process(bN, 420.0, damping = 0.75) * exp(-sec * 24.0) * 0.45
+            buf[i] = (pop + body + tail) * envelope(i, count, 18)
         }
-        return removeDcAndNormalize(buf, targetPeak = 0.78, drive = 1.40)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.18, damping = 0.45), targetPeak = 0.80, drive = 1.45)
     }
 
     // =========================================================================
@@ -382,266 +488,346 @@ object AudioSynthesizer {
     // =========================================================================
 
     fun synthRicochetPing(): ShortArray {
-        // Realistic metallic hull impact thud + damped inharmonic steel modes + spark transient (~0.095s)
-        val count = (SAMPLE_RATE * 0.095f).toInt()
+        // Metallic armor impact thud + damped steel modes + short spark burst (~0.12s)
+        val count = (SAMPLE_RATE * 0.12f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(555)
+        val pink = PinkNoise(555)
         val svf = StateVariableFilter()
         var thudPhase = 0.0
-        val baseMetal = 780.0
+        val baseMetal = 740.0
         val ratios = doubleArrayOf(1.0, 1.41, 2.17, 2.83)
         val metalPhases = DoubleArray(ratios.size)
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
+            val wN = pink.nextWhite()
 
-            // Dull hull impact thud
-            val thudFreq = 90.0 + 130.0 * exp(-sec * 95.0)
+            val thudFreq = 86.0 + 125.0 * exp(-sec * 82.0)
             thudPhase += 2.0 * PI * thudFreq / SAMPLE_RATE
-            val thud = sin(thudPhase) * exp(-sec * 52.0) * 0.72
+            val thud = (sin(thudPhase) * 0.72 + sin(2.0 * thudPhase) * 0.25) * exp(-sec * 42.0) * 0.82
 
-            // Metallic armor ring
             var metal = 0.0
             for (k in ratios.indices) {
                 metalPhases[k] += 2.0 * PI * (baseMetal * ratios[k]) / SAMPLE_RATE
-                metal += sin(metalPhases[k]) * exp(-sec * (24.0 + k * 9.0)) * (0.38 / (k + 1))
+                metal += sin(metalPhases[k]) * exp(-sec * (20.0 + k * 8.0)) * (0.36 / (k + 1))
             }
 
-            // Tiny spark impact transient
-            svf.process(white, 3100.0, damping = 0.65)
-            val spark = svf.high() * exp(-sec * 160.0) * 0.55
+            svf.process(wN, 2800.0, damping = 0.62)
+            val spark = svf.band() * exp(-sec * 120.0) * 0.55
 
-            buf[i] = (thud + metal + spark) * envelope(i, count, 16)
+            buf[i] = (thud + metal + spark) * envelope(i, count, 14)
         }
-        return removeDcAndNormalize(buf, targetPeak = 0.80, drive = 1.40)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.16, damping = 0.42), targetPeak = 0.82, drive = 1.45)
     }
 
     fun synthBunkerCrunch(): ShortArray {
-        // Brittle composite/concrete impact crack + short gravel crumble (~0.075s)
-        val count = (SAMPLE_RATE * 0.075f).toInt()
+        // Concrete / composite fracture crack + falling debris crumble (~0.11s)
+        val count = (SAMPLE_RATE * 0.11f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(5151)
-        val svf = StateVariableFilter()
+        val pink = PinkNoise(5151)
+        val brown = BrownNoise(5152)
+        val lp4 = LowPassCascade4()
+        val crumble = renderMicroBursts(
+            totalSamples = count,
+            seed = 5159,
+            burstCount = 8,
+            startSec = 0.005,
+            endSec = 0.085,
+            minFreq = 700.0,
+            maxFreq = 2200.0,
+            minDurSec = 0.003,
+            maxDurSec = 0.009,
+            damping = 0.56
+        )
         var impactPhase = 0.0
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
-            val pink = noise.next()
+            val bN = brown.next()
+            val pN = pink.next()
 
-            val freq = 80.0 + 140.0 * exp(-sec * 110.0)
+            val freq = 75.0 + 135.0 * exp(-sec * 92.0)
             impactPhase += 2.0 * PI * freq / SAMPLE_RATE
-            val thump = sin(impactPhase) * exp(-sec * 58.0) * 0.68
+            val thump = (sin(impactPhase) * 0.70 + sin(2.0 * impactPhase) * 0.25) * exp(-sec * 44.0) * 0.82
 
-            svf.process(pink * 0.7 + white * 0.4, 950.0 + 1800.0 * exp(-sec * 65.0), damping = 0.58)
-            val gritGate = if (abs(white) > 0.62) 1.35 else 0.65
-            val crumble = (svf.band() * 0.7 + svf.high() * 0.45) * gritGate * exp(-sec * 36.0)
-
-            buf[i] = (thump + crumble) * envelope(i, count, 14)
+            val dust = lp4.process(bN * 0.7 + pN * 0.35, 380.0 + 1200.0 * exp(-sec * 35.0)) * exp(-sec * 28.0) * 0.75
+            buf[i] = (thump + dust + crumble[i] * 0.80) * envelope(i, count, 14)
         }
-        return removeDcAndNormalize(buf, targetPeak = 0.80, drive = 1.45)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.18, damping = 0.45), targetPeak = 0.82, drive = 1.50)
     }
 
     fun synthShotClash(): ShortArray {
-        // Electric arc discharge snap + hot spark crackle (~0.09s)
-        val count = (SAMPLE_RATE * 0.09f).toInt()
+        // Crisp plasma arc discharge snap + spark crackle (~0.12s)
+        val count = (SAMPLE_RATE * 0.12f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(1717)
+        val pink = PinkNoise(1717)
         val svf = StateVariableFilter()
+        val sparks = renderMicroBursts(
+            totalSamples = count,
+            seed = 1719,
+            burstCount = 7,
+            startSec = 0.0,
+            endSec = 0.08,
+            minFreq = 1400.0,
+            maxFreq = 3400.0,
+            minDurSec = 0.003,
+            maxDurSec = 0.008,
+            damping = 0.45
+        )
         var arcPhase = 0.0
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
-            val pink = noise.next()
-
-            val f = 420.0 + 1600.0 * exp(-sec * 75.0)
+            val pN = pink.next()
+            val f = 360.0 + 1350.0 * exp(-sec * 65.0)
             arcPhase += 2.0 * PI * f / SAMPLE_RATE
-            val snap = tanh(sin(arcPhase) * 2.2) * exp(-sec * 55.0) * 0.52
-
-            svf.process(white * 0.6 + pink * 0.5, 2600.0, damping = 0.48)
-            val crackle = svf.band() * exp(-sec * 38.0) * (if (abs(white) > 0.65) 1.5 else 0.7)
-
-            buf[i] = (snap + crackle) * envelope(i, count, 14)
+            val snap = tanh(sin(arcPhase) * 2.0) * exp(-sec * 45.0) * 0.48
+            svf.process(pN, 2200.0, damping = 0.50)
+            buf[i] = (snap + svf.band() * exp(-sec * 35.0) * 0.65 + sparks[i] * 0.85) * envelope(i, count, 12)
         }
-        return removeDcAndNormalize(buf, targetPeak = 0.82, drive = 1.45)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.18, damping = 0.42), targetPeak = 0.84, drive = 1.50)
     }
 
     fun synthClassicInvaderKill(): ShortArray {
-        // Realistic enemy ship detonation (~0.36s):
-        // Instant 10ms shockwave crack + low-mid concussion + sweeping fireball roar + metallic shrapnel crackle + reverb
-        val count = (SAMPLE_RATE * 0.36f).toInt()
+        // Realistic aerial fighter explosion (~0.58s):
+        // Instant acoustic shockwave crack + chest thump (155->48Hz) + sub concussion (90->34Hz)
+        // + 4-pole (24dB/oct) sweeping fireball roar (1600->130Hz) + discrete shrapnel micro-bursts + rolling reverb
+        val count = (SAMPLE_RATE * 0.58f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(7878)
+        val pink = PinkNoise(7878)
+        val brown = BrownNoise(7879)
         val crackSvf = StateVariableFilter()
-        val fireSvf = StateVariableFilter()
-        val debrisSvf = StateVariableFilter()
-        var concussPhase = 0.0
-
-        for (i in 0 until count) {
-            val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
-            val pink = noise.next()
-
-            // Initial 10ms shockwave crack
-            crackSvf.process(white, 3200.0, damping = 0.65)
-            val crack = (crackSvf.high() * 0.7 + white * 0.35) * exp(-sec * 130.0) * 0.95
-
-            // Punchy low-mid concussion (135 -> 38 Hz with 2nd/3rd harmonics for mobile speakers)
-            val concussFreq = 38.0 + 97.0 * exp(-sec * 24.0)
-            concussPhase += 2.0 * PI * concussFreq / SAMPLE_RATE
-            val concussion = (sin(concussPhase) * 0.70 + sin(2.0 * concussPhase) * 0.28 + sin(3.0 * concussPhase) * 0.14) *
-                exp(-sec * 12.5) * 0.98
-
-            // Sweeping fireball roar (3800 -> 200 Hz)
-            val fireCut = 200.0 + 3600.0 * exp(-sec * 10.5)
-            fireSvf.process(pink, fireCut, damping = 0.72)
-            val fireball = (fireSvf.low() * 0.78 + fireSvf.band() * 0.45) * exp(-sec * 7.8) * 1.15
-
-            // Stochastic metallic debris/shrapnel crackle bursts
-            val sparkle = if (abs(white) > 0.78) (white * 1.3) else 0.0
-            debrisSvf.process(sparkle, 2200.0 + 900.0 * exp(-sec * 8.0), damping = 0.55)
-            val shrapnel = debrisSvf.band() * exp(-sec * 9.5) * 0.68
-
-            buf[i] = (crack + concussion + fireball + shrapnel) * envelope(i, count, 18)
-        }
-        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.25, damping = 0.36), targetPeak = 0.90, drive = 1.65)
-    }
-
-    fun synthUfoCrash(): ShortArray {
-        // Heavy cruiser / UFO detonation (~0.78s):
-        // Deep blast wave + secondary fuel-cell rupture around t=0.15s + heavy fireball roar + tearing hull crunch
-        val count = (SAMPLE_RATE * 0.78f).toInt()
-        val buf = DoubleArray(count)
-        val noise = PinkNoise(3003)
-        val fireSvf = StateVariableFilter()
-        val tearSvf = StateVariableFilter()
-        var subPhase1 = 0.0
-        var subPhase2 = 0.0
-
-        for (i in 0 until count) {
-            val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
-            val pink = noise.next()
-
-            // Primary blast concussion
-            val f1 = 30.0 + 105.0 * exp(-sec * 16.0)
-            subPhase1 += 2.0 * PI * f1 / SAMPLE_RATE
-            val blast1 = (sin(subPhase1) * 0.72 + sin(2.0 * subPhase1) * 0.28) * exp(-sec * 6.5) * 0.90
-
-            // Secondary fuel-cell rupture peaking at ~0.15s
-            val t2 = (sec - 0.14).coerceAtLeast(0.0)
-            val f2 = 34.0 + 110.0 * exp(-t2 * 18.0)
-            subPhase2 += 2.0 * PI * f2 / SAMPLE_RATE
-            val secAttack = if (sec >= 0.14) (1.0 - exp(-t2 * 90.0)) * exp(-t2 * 7.5) else 0.0
-            val blast2 = (sin(subPhase2) * 0.70 + sin(2.0 * subPhase2) * 0.26) * secAttack * 0.78
-
-            // Sweeping fireball + secondary surge
-            val fireCut = 170.0 + 3200.0 * exp(-sec * 6.2) + 1800.0 * secAttack
-            fireSvf.process(pink, fireCut, damping = 0.70)
-            val roar = (fireSvf.low() * 0.82 + fireSvf.band() * 0.42) *
-                (exp(-sec * 4.5) * 0.95 + secAttack * 0.55)
-
-            // Tearing hull crunch & sizzling debris tail
-            val crack = white * (exp(-sec * 140.0) * 0.8 + secAttack * 0.35)
-            val grit = if (abs(white) > 0.76) white * 1.25 else 0.0
-            tearSvf.process(grit + pink * 0.2, 1850.0, damping = 0.52)
-            val debris = tearSvf.band() * exp(-sec * 4.8) * 0.65
-
-            buf[i] = (blast1 + blast2 + roar + crack + debris) * envelope(i, count, 24)
-        }
-        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.28, damping = 0.34), targetPeak = 0.92, drive = 1.65)
-    }
-
-    fun synthClassicPlayerExplosion(): ShortArray {
-        // Visceral close-range hull breach explosion (~0.74s):
-        // Hard concussive punch + sharp hull-rupture crack + thick sweeping fireball + stochastic debris crackles
-        val count = (SAMPLE_RATE * 0.74f).toInt()
-        val buf = DoubleArray(count)
-        val noise = PinkNoise(1979)
-        val fireSvf = StateVariableFilter()
-        val ruptureSvf = StateVariableFilter()
+        val fireLp4 = LowPassCascade4()
+        val shrapnel = renderMicroBursts(
+            totalSamples = count,
+            seed = 7888,
+            burstCount = 18,
+            startSec = 0.015,
+            endSec = 0.42,
+            minFreq = 850.0,
+            maxFreq = 3100.0,
+            minDurSec = 0.004,
+            maxDurSec = 0.012,
+            damping = 0.48
+        )
+        var chestPhase = 0.0
         var subPhase = 0.0
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
-            val pink = noise.next()
+            val pN = pink.next()
+            val bN = brown.next()
+            val wN = pink.nextWhite()
 
-            // Sharp close-range hull rupture crack
-            ruptureSvf.process(white, 2800.0, damping = 0.62)
-            val hullCrack = (ruptureSvf.high() * 0.75 + white * 0.4) * exp(-sec * 115.0) * 1.05
+            // Initial acoustic pressure crack (800-2400 Hz)
+            crackSvf.process(pN * 0.7 + wN * 0.35, 800.0 + 1600.0 * exp(-sec * 85.0), damping = 0.52)
+            val crack = crackSvf.band() * exp(-sec * 52.0) * 1.15
 
-            // Deep concussive punch (145 -> 28 Hz with strong 2nd/3rd harmonics)
-            val subFreq = 28.0 + 117.0 * exp(-sec * 18.0)
+            // Phone-audible chest thump (155 -> 48 Hz + harmonics)
+            val chestFreq = 48.0 + 107.0 * exp(-sec * 26.0)
+            chestPhase += 2.0 * PI * chestFreq / SAMPLE_RATE
+            val chest = (sin(chestPhase) * 0.66 + sin(2.0 * chestPhase) * 0.28 + sin(3.0 * chestPhase) * 0.14) *
+                exp(-sec * 11.5) * 0.92
+
+            // Deep sub concussion (90 -> 34 Hz)
+            val subFreq = 34.0 + 56.0 * exp(-sec * 18.0)
             subPhase += 2.0 * PI * subFreq / SAMPLE_RATE
-            val punch = (sin(subPhase) * 0.70 + sin(2.0 * subPhase) * 0.28 + sin(3.0 * subPhase) * 0.14) *
-                exp(-sec * 5.8) * 1.02
+            val sub = sin(subPhase) * exp(-sec * 6.5) * 0.65
 
-            // Thick sweeping low-end fireball
-            val fireCut = 140.0 + 3400.0 * exp(-sec * 5.4)
-            fireSvf.process(pink, fireCut, damping = 0.74)
-            val fireball = (fireSvf.low() * 0.88 + fireSvf.band() * 0.40) * exp(-sec * 4.2) * 1.15
+            // Thick 4-pole sweeping fireball roar (1600 -> 130 Hz) with organic flame flicker
+            val flameMod = 0.86 + 0.14 * sin(sec * 29.0 + bN * 1.5)
+            val fireCut = 130.0 + 1470.0 * exp(-sec * 7.2)
+            val fireball = fireLp4.process(bN * 0.78 + pN * 0.35, fireCut, damping = 0.78) *
+                exp(-sec * 4.8) * flameMod * 1.35
 
-            // Irregular stochastic electrical / shrapnel crackles (no periodic buzz!)
-            val spark = if (abs(white) > 0.74) white * 1.35 else 0.0
-            val crackle = spark * exp(-sec * 5.2) * 0.52
-
-            buf[i] = (hullCrack + punch + fireball + crackle) * envelope(i, count, 20)
+            buf[i] = (crack + chest + sub + fireball + shrapnel[i] * 0.58) * envelope(i, count, 16)
         }
-        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.28, damping = 0.34), targetPeak = 0.94, drive = 1.72)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.30, damping = 0.34), targetPeak = 0.92, drive = 1.70)
+    }
+
+    fun synthUfoCrash(): ShortArray {
+        // Heavy cruiser detonation (~1.05s):
+        // Tearing metallic hull groan + double fuel-cell detonations (0.00s & 0.18s) + 4-pole fireball + raining debris
+        val count = (SAMPLE_RATE * 1.05f).toInt()
+        val buf = DoubleArray(count)
+        val pink = PinkNoise(3003)
+        val brown = BrownNoise(3004)
+        val crackSvf = StateVariableFilter()
+        val fireLp4 = LowPassCascade4()
+        val hullSvf = StateVariableFilter()
+        val debris = renderMicroBursts(
+            totalSamples = count,
+            seed = 3009,
+            burstCount = 26,
+            startSec = 0.03,
+            endSec = 0.88,
+            minFreq = 750.0,
+            maxFreq = 2900.0,
+            minDurSec = 0.004,
+            maxDurSec = 0.014,
+            damping = 0.46
+        )
+        var subPhase1 = 0.0
+        var subPhase2 = 0.0
+        var groanPhase = 0.0
+
+        for (i in 0 until count) {
+            val sec = i.toDouble() / SAMPLE_RATE
+            val pN = pink.next()
+            val bN = brown.next()
+            val wN = pink.nextWhite()
+
+            // Primary shockwave crack
+            crackSvf.process(pN * 0.75 + wN * 0.3, 1900.0, damping = 0.54)
+            val crack = crackSvf.band() * exp(-sec * 46.0) * 1.05
+
+            // Primary fuel cell blast
+            val f1 = 30.0 + 115.0 * exp(-sec * 16.0)
+            subPhase1 += 2.0 * PI * f1 / SAMPLE_RATE
+            val blast1 = (sin(subPhase1) * 0.70 + sin(2.0 * subPhase1) * 0.28) * exp(-sec * 5.2) * 0.92
+
+            // Secondary rupture at 0.18s
+            val t2 = (sec - 0.18).coerceAtLeast(0.0)
+            val f2 = 34.0 + 120.0 * exp(-t2 * 17.0)
+            subPhase2 += 2.0 * PI * f2 / SAMPLE_RATE
+            val secEnv = if (sec >= 0.18) (1.0 - exp(-t2 * 85.0)) * exp(-t2 * 5.6) else 0.0
+            val blast2 = (sin(subPhase2) * 0.68 + sin(2.0 * subPhase2) * 0.28) * secEnv * 0.85
+
+            // Tearing metallic hull groan (0.04s - 0.40s)
+            groanPhase += 2.0 * PI * (115.0 - 45.0 * sec) / SAMPLE_RATE
+            hullSvf.process(tanh(sin(groanPhase) * 2.2) * 0.5 + bN * 0.5, 420.0, damping = 0.45)
+            val groan = hullSvf.band() * exp(-sec * 4.5) * 0.38
+
+            // Thick 4-pole rolling fireball
+            val fireCut = (120.0 + 1650.0 * exp(-sec * 4.5) + 1100.0 * secEnv).coerceIn(120.0, 2800.0)
+            val fireball = fireLp4.process(bN * 0.80 + pN * 0.32, fireCut, damping = 0.78) *
+                (exp(-sec * 3.2) * 1.10 + secEnv * 0.75)
+
+            buf[i] = (crack + blast1 + blast2 + groan + fireball + debris[i] * 0.62) * envelope(i, count, 20)
+        }
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.32, damping = 0.32), targetPeak = 0.93, drive = 1.68)
+    }
+
+    fun synthClassicPlayerExplosion(): ShortArray {
+        // Visceral close-range cockpit/hull destruction (~0.95s):
+        // Violent shockwave crack + deep bass impact + tearing steel crunch + 4-pole fireball + sparking electronics
+        val count = (SAMPLE_RATE * 0.95f).toInt()
+        val buf = DoubleArray(count)
+        val pink = PinkNoise(1979)
+        val brown = BrownNoise(1981)
+        val crackSvf = StateVariableFilter()
+        val fireLp4 = LowPassCascade4()
+        val sparks = renderMicroBursts(
+            totalSamples = count,
+            seed = 1989,
+            burstCount = 24,
+            startSec = 0.02,
+            endSec = 0.78,
+            minFreq = 900.0,
+            maxFreq = 3350.0,
+            minDurSec = 0.003,
+            maxDurSec = 0.011,
+            damping = 0.44
+        )
+        var chestPhase = 0.0
+        var subPhase = 0.0
+
+        for (i in 0 until count) {
+            val sec = i.toDouble() / SAMPLE_RATE
+            val pN = pink.next()
+            val bN = brown.next()
+            val wN = pink.nextWhite()
+
+            // Violent close-range shockwave crack
+            crackSvf.process(pN * 0.7 + wN * 0.4, 1050.0 + 1950.0 * exp(-sec * 65.0), damping = 0.50)
+            val shockCrack = crackSvf.band() * exp(-sec * 38.0) * 1.20
+
+            // Chest-rattling impact + deep sub wave
+            val chestFreq = 44.0 + 125.0 * exp(-sec * 22.0)
+            chestPhase += 2.0 * PI * chestFreq / SAMPLE_RATE
+            val chest = (sin(chestPhase) * 0.68 + sin(2.0 * chestPhase) * 0.28 + sin(3.0 * chestPhase) * 0.14) *
+                exp(-sec * 8.0) * 1.02
+
+            val subFreq = 26.0 + 68.0 * exp(-sec * 12.0)
+            subPhase += 2.0 * PI * subFreq / SAMPLE_RATE
+            val sub = sin(subPhase) * exp(-sec * 4.2) * 0.72
+
+            // Thick 4-pole rolling fireball
+            val fireCut = 115.0 + 1850.0 * exp(-sec * 4.2)
+            val flameMod = 0.85 + 0.15 * sin(sec * 23.0 + bN * 1.8)
+            val fireball = fireLp4.process(bN * 0.82 + pN * 0.34, fireCut, damping = 0.78) *
+                exp(-sec * 3.1) * flameMod * 1.38
+
+            buf[i] = (shockCrack + chest + sub + fireball + sparks[i] * 0.65) * envelope(i, count, 18)
+        }
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.32, damping = 0.32), targetPeak = 0.94, drive = 1.72)
     }
 
     fun synthBossDetonation(): ShortArray {
-        // Multi-stage capital ship chain-detonation (~1.35s):
-        // 3 smoothly enveloped escalating internal blasts (0.00s, 0.21s, 0.44s)
-        // followed by a massive reactor core blast (0.48s..1.35s) with deep sub-pressure wave & wide reverb
-        val count = (SAMPLE_RATE * 1.35f).toInt()
+        // Capital ship chain-detonation (~1.85s):
+        // 4 escalating internal hull ruptures (0.00s, 0.24s, 0.50s, 0.74s)
+        // culminating in massive reactor detonation (0.78s..1.85s) with sub drop, 4-pole fireball & wide debris shower
+        val count = (SAMPLE_RATE * 1.85f).toInt()
         val buf = DoubleArray(count)
-        val noise = PinkNoise(7777)
-        val fireSvf = StateVariableFilter()
-        val debrisSvf = StateVariableFilter()
+        val pink = PinkNoise(7777)
+        val brown = BrownNoise(7778)
+        val crackSvf = StateVariableFilter()
+        val fireLp4 = LowPassCascade4()
+        val debris = renderMicroBursts(
+            totalSamples = count,
+            seed = 7788,
+            burstCount = 42,
+            startSec = 0.04,
+            endSec = 1.62,
+            minFreq = 700.0,
+            maxFreq = 3200.0,
+            minDurSec = 0.004,
+            maxDurSec = 0.014,
+            damping = 0.46
+        )
 
-        val blastStarts = doubleArrayOf(0.00, 0.21, 0.44, 0.50)
-        val blastWeights = doubleArrayOf(0.55, 0.68, 0.82, 1.25)
-        val blastDecays = doubleArrayOf(12.0, 10.5, 9.0, 2.8)
+        val blastStarts = doubleArrayOf(0.00, 0.24, 0.50, 0.74, 0.79)
+        val blastWeights = doubleArrayOf(0.52, 0.66, 0.82, 0.94, 1.35)
+        val blastDecays = doubleArrayOf(11.5, 10.0, 8.8, 7.2, 2.2)
         val blastPhases = DoubleArray(blastStarts.size)
 
         for (i in 0 until count) {
             val sec = i.toDouble() / SAMPLE_RATE
-            val white = noise.nextWhite()
-            val pink = noise.next()
+            val pN = pink.next()
+            val bN = brown.next()
+            val wN = pink.nextWhite()
 
             var subMix = 0.0
             var fireEnergy = 0.0
+            var snapEnergy = 0.0
             for (b in blastStarts.indices) {
                 if (sec >= blastStarts[b]) {
                     val dtB = sec - blastStarts[b]
-                    val env = (1.0 - exp(-dtB * 95.0)) * exp(-dtB * blastDecays[b])
-                    val startFreq = if (b == 3) 120.0 else 155.0
-                    val endFreq = if (b == 3) 24.0 else 38.0
-                    val f = endFreq + (startFreq - endFreq) * exp(-dtB * (if (b == 3) 11.0 else 22.0))
+                    val env = (1.0 - exp(-dtB * 90.0)) * exp(-dtB * blastDecays[b])
+                    val isFinal = b == blastStarts.lastIndex
+                    val startFreq = if (isFinal) 125.0 else 160.0
+                    val endFreq = if (isFinal) 26.0 else 42.0
+                    val f = endFreq + (startFreq - endFreq) * exp(-dtB * (if (isFinal) 9.5 else 22.0))
                     blastPhases[b] += 2.0 * PI * f / SAMPLE_RATE
-                    val wave = sin(blastPhases[b]) * 0.72 + sin(2.0 * blastPhases[b]) * 0.26 + sin(3.0 * blastPhases[b]) * 0.12
+                    val wave = sin(blastPhases[b]) * 0.68 +
+                        sin(2.0 * blastPhases[b]) * 0.28 +
+                        sin(3.0 * blastPhases[b]) * 0.14
                     subMix += wave * env * blastWeights[b]
                     fireEnergy += env * blastWeights[b]
+                    snapEnergy += exp(-dtB * 48.0) * blastWeights[b]
                 }
             }
 
-            // Fireball cutoff sweeps sharply up on each internal rupture then decays into deep rumble
-            val fireCut = (150.0 + 2600.0 * (fireEnergy.coerceAtMost(1.4) / 1.4)).coerceIn(150.0, 3200.0)
-            fireSvf.process(pink, fireCut, damping = 0.72)
-            val fireball = (fireSvf.low() * 0.86 + fireSvf.band() * 0.44) * fireEnergy * 0.95
+            crackSvf.process(pN * 0.7 + wN * 0.35, 1750.0, damping = 0.52)
+            val cracks = crackSvf.band() * snapEnergy * 0.68
 
-            // Crackling metallic hull debris
-            val grit = if (abs(white) > 0.73) white * 1.4 else 0.0
-            debrisSvf.process(grit + white * 0.18, 2100.0, damping = 0.54)
-            val debris = debrisSvf.band() * fireEnergy * 0.52
+            val fireCut = (115.0 + 1850.0 * (fireEnergy.coerceAtMost(1.6) / 1.6)).coerceIn(115.0, 2400.0)
+            val fireball = fireLp4.process(bN * 0.82 + pN * 0.34, fireCut, damping = 0.78) *
+                fireEnergy * 0.96
 
-            buf[i] = (subMix * 0.72 + fireball + debris) * envelope(i, count, 28)
+            buf[i] = (subMix * 0.76 + cracks + fireball + debris[i] * 0.60) * envelope(i, count, 22)
         }
-        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.34, damping = 0.30), targetPeak = 0.95, drive = 1.65)
+        return removeDcAndNormalize(addRealisticReverb(buf, wet = 0.36, damping = 0.30), targetPeak = 0.95, drive = 1.68)
     }
 
     // =========================================================================
@@ -824,7 +1010,7 @@ object AudioSynthesizer {
         val count = (SAMPLE_RATE * 0.48f).toInt()
         val buf = DoubleArray(count)
         val noise = PinkNoise(5555)
-        val svf = StateVariableFilter()
+        val lp4 = LowPassCascade4()
         var p1 = 0.0
         var p2 = 0.0
         for (i in 0 until count) {
@@ -833,9 +1019,9 @@ object AudioSynthesizer {
             p1 += 2.0 * PI * freq / SAMPLE_RATE
             p2 += 2.0 * PI * (freq * 2.01) / SAMPLE_RATE
             val pink = noise.next()
-            svf.process(pink, 1400.0 + 600.0 * sin(t * 14.0), damping = 0.6)
+            val beam = lp4.process(pink, 1200.0 + 500.0 * sin(t * 14.0), damping = 0.65)
             val env = sin(PI * t) * 0.9 + 0.1
-            buf[i] = (sin(p1) * 0.45 + sin(p2) * 0.25 + (svf.low() + svf.band()) * 0.55) * env * envelope(i, count, 150)
+            buf[i] = (sin(p1) * 0.45 + sin(p2) * 0.25 + beam * 0.60) * env * envelope(i, count, 150)
         }
         return removeDcAndNormalize(buf, targetPeak = 0.86, drive = 1.40)
     }

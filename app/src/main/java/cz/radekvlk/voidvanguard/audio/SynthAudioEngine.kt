@@ -25,10 +25,16 @@ class SynthAudioEngine(context: Context) {
             if (!value) stopUfoLoop()
         }
 
+    @Volatile
+    var musicActive: Boolean = false
+
     private val soundPool: SoundPool
     private val soundIds = ConcurrentHashMap<String, Int>()
-    private val legacyCacheDir = File(context.cacheDir, "void_sfx_v4")
-    private val cacheDir = File(context.cacheDir, "void_sfx_v5").apply { mkdirs() }
+    private val legacyCacheDirs = listOf(
+        File(context.cacheDir, "void_sfx_v4"),
+        File(context.cacheDir, "void_sfx_v5")
+    )
+    private val cacheDir = File(context.cacheDir, "void_sfx_v6").apply { mkdirs() }
     private val pitchRng = Random(1337)
     private var lastFirePlayedMs = 0L
     private var lastBunkerPlayedMs = 0L
@@ -81,8 +87,8 @@ class SynthAudioEngine(context: Context) {
 
     private fun synthesizeAll() {
         runCatching {
-            if (legacyCacheDir.exists()) {
-                legacyCacheDir.deleteRecursively()
+            for (dir in legacyCacheDirs) {
+                if (dir.exists()) dir.deleteRecursively()
             }
         }
         loadClip("fire_classic", AudioSynthesizer.synthClassicLaser())
@@ -249,7 +255,10 @@ class SynthAudioEngine(context: Context) {
                     stopUfoLoopInternal()
                     play("game_over", 0.72f)
                 }
-                is SoundEvent.BEAT_PULSE -> play("beat_${ev.step % 4}", 0.56f)
+                is SoundEvent.BEAT_PULSE -> {
+                    val beatVol = if (musicActive) 0.26f else 0.54f
+                    play("beat_${ev.step % 4}", beatVol)
+                }
             }
         }
     }

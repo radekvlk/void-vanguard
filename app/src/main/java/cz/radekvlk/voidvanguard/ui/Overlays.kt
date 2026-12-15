@@ -577,11 +577,19 @@ fun SettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Synth Audio SFX",
-                    subtitle = "Procedural retro-sci-fi synthesizer & heartbeat bass",
+                    title = "Realistic Combat SFX",
+                    subtitle = "Weapons, explosions, impacts & heartbeat bass",
                     checked = profile.sfxEnabled,
                     colors = colors,
                     onCheckedChange = { onUpdateProfile(profile.copy(sfxEnabled = it)) }
+                )
+
+                SettingToggleRow(
+                    title = "Space Soundtrack",
+                    subtitle = "Melodic D-minor ambient & synthwave background music",
+                    checked = profile.musicEnabled,
+                    colors = colors,
+                    onCheckedChange = { onUpdateProfile(profile.copy(musicEnabled = it)) }
                 )
 
                 SettingToggleRow(

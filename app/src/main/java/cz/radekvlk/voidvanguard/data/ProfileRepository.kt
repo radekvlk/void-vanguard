@@ -87,6 +87,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             dragSensitivity = prefs.getFloat(KEY_DRAG_SENSITIVITY, 1.15f).coerceIn(0.6f, 2.2f),
             hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
             sfxEnabled = prefs.getBoolean(KEY_SFX, true),
+            musicEnabled = prefs.getBoolean(KEY_MUSIC, true),
             screenShakeEnabled = prefs.getBoolean(KEY_SCREEN_SHAKE, true)
         )
     }
@@ -117,6 +118,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             .putFloat(KEY_DRAG_SENSITIVITY, profile.dragSensitivity)
             .putBoolean(KEY_HAPTICS, profile.hapticsEnabled)
             .putBoolean(KEY_SFX, profile.sfxEnabled)
+            .putBoolean(KEY_MUSIC, profile.musicEnabled)
             .putBoolean(KEY_SCREEN_SHAKE, profile.screenShakeEnabled)
             .apply()
     }
@@ -147,6 +149,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
         private const val KEY_DRAG_SENSITIVITY = "drag_sensitivity"
         private const val KEY_HAPTICS = "haptics"
         private const val KEY_SFX = "sfx"
+        private const val KEY_MUSIC = "music_enabled"
         private const val KEY_SCREEN_SHAKE = "screen_shake"
     }
 }

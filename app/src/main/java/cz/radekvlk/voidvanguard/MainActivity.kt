@@ -20,6 +20,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import cz.radekvlk.voidvanguard.audio.BackgroundMusicPlayer
+import cz.radekvlk.voidvanguard.audio.MusicTrack
 import cz.radekvlk.voidvanguard.audio.SynthAudioEngine
 import cz.radekvlk.voidvanguard.data.FreezeWatchdog
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
@@ -62,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var onlineCache: SharedPreferencesOnlineLeaderboardCache
     private val onlineClient = OnlineLeaderboardClient()
     private lateinit var audioEngine: SynthAudioEngine
+    private lateinit var musicPlayer: BackgroundMusicPlayer
     private lateinit var hapticController: HapticController
     private lateinit var freezeWatchdog: FreezeWatchdog
     private val gameEngine = GameEngine()
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity() {
         leaderboardRepo = SharedPreferencesLeaderboardRepository(this)
         onlineCache = SharedPreferencesOnlineLeaderboardCache(this)
         audioEngine = SynthAudioEngine(this)
+        musicPlayer = BackgroundMusicPlayer(this)
         hapticController = HapticController(this)
         freezeWatchdog = FreezeWatchdog(this)
 
@@ -90,6 +94,8 @@ class MainActivity : ComponentActivity() {
         }
 
         audioEngine.enabled = initialProfile.sfxEnabled
+        audioEngine.musicActive = initialProfile.musicEnabled
+        musicPlayer.enabled = initialProfile.musicEnabled
         hapticController.enabled = initialProfile.hapticsEnabled
 
         setContent {
@@ -105,6 +111,7 @@ class MainActivity : ComponentActivity() {
             var savedHighScoreId by remember { mutableStateOf<Long?>(null) }
             var showSettings by remember { mutableStateOf(false) }
             var showUpdateDialog by remember { mutableStateOf(false) }
+            var gamePhase by remember { mutableStateOf(GamePhase.TITLE) }
             var freezeReportToShow by remember {
                 mutableStateOf<Pair<String, Boolean>?>(
                     if (FreezeWatchdog.hasUnreadReport(this)) {
@@ -139,8 +146,22 @@ class MainActivity : ComponentActivity() {
                 profile = updated
                 profileRepo.save(updated)
                 audioEngine.enabled = updated.sfxEnabled
+                audioEngine.musicActive = updated.musicEnabled
+                musicPlayer.enabled = updated.musicEnabled
                 hapticController.enabled = updated.hapticsEnabled
                 gameEngine.updateProfile(updated)
+            }
+
+            LaunchedEffect(screen, gamePhase, showSettings, showUpdateDialog) {
+                val track = if (screen == AppScreen.PLAYING) {
+                    MusicTrack.ACTION_THEME
+                } else {
+                    MusicTrack.MENU_AMBIENT
+                }
+                musicPlayer.setTrack(track)
+                val shouldDuck = showSettings || showUpdateDialog ||
+                    (screen == AppScreen.PLAYING && gamePhase != GamePhase.PLAYING)
+                musicPlayer.setDucked(shouldDuck)
             }
 
             val refreshOnlineLeaderboard: () -> Unit = {
@@ -236,6 +257,7 @@ class MainActivity : ComponentActivity() {
                 lastOnlineRank = null
                 audioEngine.stopUfoLoop()
                 gameEngine.startRun(mode, sector, profile)
+                gamePhase = gameEngine.phase
                 screen = AppScreen.PLAYING
             }
 
@@ -353,6 +375,7 @@ class MainActivity : ComponentActivity() {
                             onOpenDiagnostics = {
                                 freezeReportToShow = FreezeWatchdog.buildCombinedDiagnosticReport(this@MainActivity) to false
                             },
+                            onPhaseChanged = { phase -> gamePhase = phase },
                             onUpdateProfile = updateProfile,
                             onRunEnded = { hud ->
                                 if (LeaderboardLogic.isNewTopRecord(leaderboardEntries, hud.mode, hud.score)) {
@@ -433,10 +456,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        musicPlayer.setAppForeground(true)
+    }
+
     override fun onPause() {
         super.onPause()
         freezeWatchdog.disarm()
         audioEngine.stopUfoLoop()
+        musicPlayer.setAppForeground(false)
         if (gameEngine.phase == GamePhase.PLAYING) {
             gameEngine.setPaused(true)
         }
@@ -445,6 +474,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         freezeWatchdog.release()
         hapticController.release()
+        musicPlayer.release()
         audioEngine.release()
         super.onDestroy()
     }
