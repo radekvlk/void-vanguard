@@ -36,9 +36,9 @@ object WaveDirector {
             subtitle = "Cyber-Kraken Recon Grid",
             bossName = "CYBER KRAKEN",
             bossArchetype = BossArchetype.CYBER_KRAKEN,
-            baseMarchSpeed = 64f,
-            baseFireInterval = 0.72f,
-            baseDiveInterval = 3.2f
+            baseMarchSpeed = 40f,
+            baseFireInterval = 1.12f,
+            baseDiveInterval = 5.2f
         ),
         SectorDefinition(
             number = 2,
@@ -46,9 +46,9 @@ object WaveDirector {
             subtitle = "Shielded Phalanx Line",
             bossName = "IRON SCORPION",
             bossArchetype = BossArchetype.IRON_SCORPION,
-            baseMarchSpeed = 72f,
-            baseFireInterval = 0.62f,
-            baseDiveInterval = 2.7f
+            baseMarchSpeed = 46f,
+            baseFireInterval = 0.98f,
+            baseDiveInterval = 4.5f
         ),
         SectorDefinition(
             number = 3,
@@ -56,9 +56,9 @@ object WaveDirector {
             subtitle = "Recursive Drone Swarm",
             bossName = "HYDRA CARRIER",
             bossArchetype = BossArchetype.HYDRA_CARRIER,
-            baseMarchSpeed = 80f,
-            baseFireInterval = 0.54f,
-            baseDiveInterval = 2.3f
+            baseMarchSpeed = 52f,
+            baseFireInterval = 0.86f,
+            baseDiveInterval = 3.9f
         ),
         SectorDefinition(
             number = 4,
@@ -66,9 +66,9 @@ object WaveDirector {
             subtitle = "Phase Blink Interceptors",
             bossName = "QUANTUM PHANTOM",
             bossArchetype = BossArchetype.QUANTUM_PHANTOM,
-            baseMarchSpeed = 89f,
-            baseFireInterval = 0.47f,
-            baseDiveInterval = 2.0f
+            baseMarchSpeed = 58f,
+            baseFireInterval = 0.76f,
+            baseDiveInterval = 3.4f
         ),
         SectorDefinition(
             number = 5,
@@ -76,9 +76,9 @@ object WaveDirector {
             subtitle = "Sovereign Mothership Fleet",
             bossName = "OMEGA INVADER",
             bossArchetype = BossArchetype.OMEGA_INVADER,
-            baseMarchSpeed = 98f,
-            baseFireInterval = 0.40f,
-            baseDiveInterval = 1.7f
+            baseMarchSpeed = 64f,
+            baseFireInterval = 0.68f,
+            baseDiveInterval = 2.9f
         )
     )
 
@@ -100,8 +100,8 @@ object WaveDirector {
         }
         val sector = sectorFor(sectorNumber)
         val endlessCycle = if (mode == GameMode.ENDLESS) ((totalWaveNumber - 1) / (5 * WAVES_PER_LEVEL)) else 0
-        val speedScale = (1f + (waveInSector - 1) * 0.11f + endlessCycle * 0.16f) * difficulty.enemySpeedMult
-        val fireScale = ((1f - (waveInSector - 1) * 0.08f - endlessCycle * 0.08f).coerceAtLeast(0.42f)) * difficulty.enemyFireIntervalMult
+        val speedScale = (1f + (waveInSector - 1) * 0.08f + endlessCycle * 0.12f) * difficulty.enemySpeedMult
+        val fireScale = ((1f - (waveInSector - 1) * 0.06f - endlessCycle * 0.06f).coerceAtLeast(0.52f)) * difficulty.enemyFireIntervalMult
 
         if (waveInSector == WAVES_PER_LEVEL) {
             val boss = buildBoss(sector, endlessCycle, difficulty)
@@ -127,10 +127,10 @@ object WaveDirector {
             else -> 5
         }
 
-        val spacingX = (760f / (cols - 1)).coerceAtMost(76f)
+        val spacingX = (640f / (cols - 1)).coerceAtMost(68f)
         val totalW = spacingX * (cols - 1)
         val startX = (WorldCoords.WORLD_W - totalW) * 0.5f
-        val spacingY = 56f
+        val spacingY = 50f
 
         val enemies = mutableListOf<Enemy>()
         for (r in 0 until rows) {
@@ -164,7 +164,7 @@ object WaveDirector {
             boss = null,
             marchSpeed = sector.baseMarchSpeed * speedScale,
             enemyFireInterval = sector.baseFireInterval * fireScale,
-            diveInterval = (sector.baseDiveInterval * fireScale).coerceAtLeast(1.4f)
+            diveInterval = (sector.baseDiveInterval * fireScale).coerceAtLeast(2.2f)
         )
     }
 
@@ -175,12 +175,12 @@ object WaveDirector {
     ): WaveSpawn {
         val cols = 11
         val rows = 5
-        val spacingX = 68f
+        val spacingX = 60f
         val totalW = spacingX * (cols - 1)
         val startX = (WorldCoords.WORLD_W - totalW) * 0.5f
-        val rackOffset = ((totalWaveNumber - 1) % 7) * 24f
+        val rackOffset = ((totalWaveNumber - 1) % 6) * 16f
         val startY = WorldCoords.FORMATION_START_Y + rackOffset
-        val spacingY = 50f
+        val spacingY = 46f
 
         val enemies = ArrayList<Enemy>(cols * rows)
         for (r in 0 until rows) {
@@ -207,7 +207,7 @@ object WaveDirector {
         }
 
         val waveFireScale = (1f - ((totalWaveNumber - 1).coerceAtMost(8)) * 0.04f).coerceAtLeast(0.62f)
-        val enemyFireInterval = (0.95f * difficulty.enemyFireIntervalMult * waveFireScale).coerceAtLeast(0.38f)
+        val enemyFireInterval = (1.35f * difficulty.enemyFireIntervalMult * waveFireScale).coerceAtLeast(0.58f)
         return WaveSpawn(
             sector = SectorDefinition(
                 number = 1,
@@ -215,7 +215,7 @@ object WaveDirector {
                 subtitle = "Original 5x11 Arcade Formation",
                 bossName = "",
                 bossArchetype = BossArchetype.CYBER_KRAKEN,
-                baseMarchSpeed = 52f,
+                baseMarchSpeed = 40f,
                 baseFireInterval = enemyFireInterval,
                 baseDiveInterval = 999f
             ),
@@ -223,7 +223,7 @@ object WaveDirector {
             totalWave = totalWaveNumber,
             enemies = enemies,
             boss = null,
-            marchSpeed = 52f * difficulty.enemySpeedMult,
+            marchSpeed = 40f * difficulty.enemySpeedMult,
             enemyFireInterval = enemyFireInterval,
             diveInterval = 999f
         )

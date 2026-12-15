@@ -201,4 +201,25 @@ class Classic1978ModeTest {
         assertTrue(engine.projectiles.any { !it.fromPlayer && it.kind == ProjectileKind.ENEMY_SQUIGGLY })
         assertTrue(engine.projectiles.any { it.fromPlayer && it.kind == ProjectileKind.PLAYER_CLASSIC_LASER })
     }
+
+    @Test
+    fun `classic 1978 formation descent pacing on normal stays fair and controlled over 10 seconds`() {
+        val engine = GameEngine(Random(101))
+        engine.startRun(GameMode.CLASSIC_1978, 1, PlayerProfile(autoFireEnabled = false, difficulty = DifficultyLevel.NORMAL))
+        val initialMinY = engine.enemies.minOf { it.y }
+        val initialMaxY = engine.enemies.maxOf { it.y }
+
+        // Simulate 10 seconds (200 steps * 0.05s) without shooting
+        repeat(200) {
+            engine.step(0.05f, PlayerInput())
+        }
+
+        val finalMinY = engine.enemies.minOf { it.y }
+        val finalMaxY = engine.enemies.maxOf { it.y }
+        val verticalDrop = finalMinY - initialMinY
+
+        assertTrue("Formation dropped too fast: $verticalDrop", verticalDrop < 40f)
+        assertTrue("Formation descended too close to bunkers: $finalMaxY", finalMaxY < WorldCoords.BUNKER_Y - 100f)
+        assertEquals(initialMaxY - initialMinY, finalMaxY - finalMinY, 0.1f)
+    }
 }

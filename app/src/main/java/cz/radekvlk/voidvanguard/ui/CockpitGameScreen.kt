@@ -434,7 +434,12 @@ private fun FullScreenEdgeToEdgeLayout(
                                 sliderThumbFractionState.floatValue = (prevX / zoneWidth).coerceIn(0.12f, 0.88f)
                                 if (abs(dx) > 0.01f) {
                                     lastDragSignRef[0] = if (dx > 0f) 1f else -1f
-                                    onDragDelta(dx / fullScreenWidthPxRef[0])
+                                    val dragDenominator = if (fullWidthDrag) {
+                                        (fullScreenWidthPxRef[0] * 0.78f).coerceAtLeast(1f)
+                                    } else {
+                                        (zoneWidth * 0.86f).coerceAtLeast(1f)
+                                    }
+                                    onDragDelta(dx / dragDenominator)
                                 }
                                 change.consume()
                             }

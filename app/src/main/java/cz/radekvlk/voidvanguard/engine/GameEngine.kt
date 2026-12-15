@@ -460,13 +460,13 @@ class GameEngine(
                 x = player.x,
                 y = player.y - 22f,
                 vx = 0f,
-                vy = -1060f,
+                vy = -1180f,
                 fromPlayer = true,
                 kind = ProjectileKind.PLAYER_CLASSIC_LASER,
                 damage = 1,
                 radius = 4.5f
             )
-            player.fireCooldown = 0.065f
+            player.fireCooldown = 0.055f
             classicShotsFired += 1
             emitSound(SoundEvent.FIRE_CLASSIC)
             emitHaptic(HapticEvent.LIGHT_FIRE)
@@ -636,7 +636,7 @@ class GameEngine(
         }
 
         val aliveRatio = (enemies.size.toFloat() / initialEnemyCount.toFloat()).coerceIn(0.05f, 1f)
-        val speedFactor = 1f + (1f - aliveRatio) * 1.95f
+        val speedFactor = 1f + (1f - aliveRatio) * 1.25f
         val currentMarchSpeed = baseMarchSpeed * speedFactor
 
         // Dynamic heartbeat bass cadence
@@ -667,7 +667,7 @@ class GameEngine(
 
         if (edgeReached) {
             formationDir *= -1f
-            val dropY = 24f
+            val dropY = 16f
             for (e in enemies) {
                 e.homeY += dropY
                 if (e.state == EnemyState.FORMATION) {
@@ -680,22 +680,24 @@ class GameEngine(
         diveTimer -= dt
         if (diveTimer <= 0f) {
             diveTimer = diveInterval
-            val candidates = enemies.filter {
-                it.state == EnemyState.FORMATION && it.stunnedTimer <= 0f &&
-                    (it.type == EnemyType.SCOUT || it.type == EnemyType.WEAVER)
-            }
-            if (candidates.isNotEmpty()) {
-                val chosen = candidates[rng.nextInt(candidates.size)]
-                if (chosen.type == EnemyType.WEAVER) {
-                    chosen.state = EnemyState.BLINK_TELEGRAPH
-                    chosen.blinkTimer = 0.65f
-                    chosen.blinkTargetX = (chosen.x + if (rng.nextBoolean()) 140f else -140f)
-                        .coerceIn(WorldCoords.ARENA_LEFT + 40f, WorldCoords.ARENA_RIGHT - 40f)
-                    chosen.blinkTargetY = (chosen.y + 65f).coerceAtMost(WorldCoords.BUNKER_Y - 120f)
-                } else {
-                    chosen.state = EnemyState.DIVING
-                    chosen.diveTime = 0f
-                    chosen.divePhase = rng.nextFloat() * 6.28f
+            if (enemies.count { it.state != EnemyState.FORMATION } < 2) {
+                val candidates = enemies.filter {
+                    it.state == EnemyState.FORMATION && it.stunnedTimer <= 0f &&
+                        (it.type == EnemyType.SCOUT || it.type == EnemyType.WEAVER)
+                }
+                if (candidates.isNotEmpty()) {
+                    val chosen = candidates[rng.nextInt(candidates.size)]
+                    if (chosen.type == EnemyType.WEAVER) {
+                        chosen.state = EnemyState.BLINK_TELEGRAPH
+                        chosen.blinkTimer = 0.65f
+                        chosen.blinkTargetX = (chosen.x + if (rng.nextBoolean()) 140f else -140f)
+                            .coerceIn(WorldCoords.ARENA_LEFT + 40f, WorldCoords.ARENA_RIGHT - 40f)
+                        chosen.blinkTargetY = (chosen.y + 65f).coerceAtMost(WorldCoords.BUNKER_Y - 120f)
+                    } else {
+                        chosen.state = EnemyState.DIVING
+                        chosen.diveTime = 0f
+                        chosen.divePhase = rng.nextFloat() * 6.28f
+                    }
                 }
             }
         }
@@ -709,11 +711,11 @@ class GameEngine(
                 EnemyState.FORMATION -> Unit
                 EnemyState.DIVING -> {
                     e.diveTime += dt
-                    e.y += 265f * dt
-                    val trackDx = (player.x - e.x).coerceIn(-120f, 120f)
-                    e.x += (sin(e.diveTime * 5.2f + e.divePhase) * 175f + trackDx * 1.15f) * dt
+                    e.y += 185f * dt
+                    val trackDx = (player.x - e.x).coerceIn(-75f, 75f)
+                    e.x += (sin(e.diveTime * 3.8f + e.divePhase) * 115f + trackDx * 0.65f) * dt
                     e.x = e.x.coerceIn(WorldCoords.ARENA_LEFT + 20f, WorldCoords.ARENA_RIGHT - 20f)
-                    if (hypot(e.x - player.x, e.y - player.y) < e.type.radius + player.radius * 0.85f) {
+                    if (hypot(e.x - player.x, e.y - player.y) < e.type.radius * 0.85f + player.radius * 0.68f) {
                         damagePlayer()
                         spawnBurst(e.x, e.y, 12, profile.selectedTheme.dangerNeonArgb, 240f)
                         eIt.remove()
@@ -762,8 +764,14 @@ class GameEngine(
         enemyFireTimer -= dt
         if (enemyFireTimer <= 0f && enemies.isNotEmpty()) {
             enemyFireTimer = enemyFireInterval * (0.72f + rng.nextFloat() * 0.48f)
+            val maxActiveEnemyShots = when (profile.difficulty) {
+                cz.radekvlk.voidvanguard.model.DifficultyLevel.EASY -> 5
+                cz.radekvlk.voidvanguard.model.DifficultyLevel.NORMAL -> 7
+                cz.radekvlk.voidvanguard.model.DifficultyLevel.HARD -> 10
+            }
+            val activeEnemyShots = projectiles.count { !it.fromPlayer }
             val shooters = enemies.filter { it.stunnedTimer <= 0f && it.y < WorldCoords.BUNKER_Y - 40f }
-            if (shooters.isNotEmpty()) {
+            if (activeEnemyShots < maxActiveEnemyShots && shooters.isNotEmpty()) {
                 val volleyCount = when {
                     sector >= 4 && waveInSector >= 3 -> 3
                     sector >= 2 || waveInSector >= 2 -> 2
@@ -779,7 +787,7 @@ class GameEngine(
                     }
                     pickedIndices.add(idx)
                     val shooter = shooters[idx]
-                    shooter.fireTelegraphTimer = 0.22f
+                    shooter.fireTelegraphTimer = 0.28f
                     val aimed = shooter.type == EnemyType.WEAVER || rng.nextFloat() < profile.difficulty.aimedShotChance
                     fireEnemyShot(shooter, aimed = aimed)
                 }
@@ -794,9 +802,9 @@ class GameEngine(
         }
 
         val frac = ((enemies.size - 1).coerceAtLeast(0)) / 54f
-        val curve = 0.072f + 0.68f * (frac * frac * 0.55f + frac * 0.45f)
-        val waveFactor = 1f + (totalWave - 1).coerceAtMost(8) * 0.045f
-        val interval = (curve / (profile.difficulty.enemySpeedMult * waveFactor)).coerceIn(0.065f, 0.85f)
+        val curve = 0.082f + 0.78f * (frac * frac * 0.45f + frac * 0.55f)
+        val waveFactor = 1f + (totalWave - 1).coerceAtMost(8) * 0.035f
+        val interval = (curve / (profile.difficulty.enemySpeedMult * waveFactor)).coerceIn(0.08f, 0.96f)
 
         beatTimer = minOf(beatTimer, interval) - dt
         if (beatTimer <= 0f) {
@@ -805,7 +813,7 @@ class GameEngine(
             marchAnimFrame = beatStep % 2
             emitSound(SoundEvent.BEAT_PULSE(beatStep))
 
-            val stepMag = if (enemies.size <= 2) 18f else 14f
+            val stepMag = if (enemies.size <= 2) 12f else 9f
             val shiftX = formationDir * stepMag
             var edgeReached = false
             for (e in enemies) {
@@ -822,7 +830,7 @@ class GameEngine(
 
             if (edgeReached) {
                 formationDir *= -1f
-                val dropY = 26f
+                val dropY = 18f
                 for (e in enemies) {
                     e.y += dropY
                     e.homeY += dropY
@@ -864,9 +872,9 @@ class GameEngine(
         if (enemyFireTimer <= 0f && enemies.isNotEmpty()) {
             enemyFireTimer = enemyFireInterval * (0.72f + rng.nextFloat() * 0.45f)
             val maxEnemyShots = when (profile.difficulty) {
-                cz.radekvlk.voidvanguard.model.DifficultyLevel.EASY -> 3
-                cz.radekvlk.voidvanguard.model.DifficultyLevel.NORMAL -> 4
-                cz.radekvlk.voidvanguard.model.DifficultyLevel.HARD -> 5
+                cz.radekvlk.voidvanguard.model.DifficultyLevel.EASY -> 2
+                cz.radekvlk.voidvanguard.model.DifficultyLevel.NORMAL -> 3
+                cz.radekvlk.voidvanguard.model.DifficultyLevel.HARD -> 4
             }
             val activeEnemyShots = projectiles.count { !it.fromPlayer }
             if (activeEnemyShots < maxEnemyShots) {
@@ -883,21 +891,21 @@ class GameEngine(
                 if (bottomShooters.isNotEmpty()) {
                     val roll = rng.nextFloat()
                     val (shooter, kind, vy) = when {
-                        roll < 0.36f -> {
+                        roll < 0.26f -> {
                             // Rolling shot: aimed from column closest to player
                             val nearest = bottomShooters.minBy { abs(it.x - player.x) }
-                            Triple(nearest, ProjectileKind.ENEMY_ROLLING, 350f)
+                            Triple(nearest, ProjectileKind.ENEMY_ROLLING, 275f)
                         }
-                        roll < 0.70f -> {
+                        roll < 0.65f -> {
                             // Plunger shot: sweeps across columns
                             val picked = bottomShooters[plungerColumnCursor % bottomShooters.size]
                             plungerColumnCursor = (plungerColumnCursor + 1) % bottomShooters.size
-                            Triple(picked, ProjectileKind.ENEMY_PLUNGER, 330f)
+                            Triple(picked, ProjectileKind.ENEMY_PLUNGER, 255f)
                         }
                         else -> {
                             // Squiggly shot: random column, fast
                             val picked = bottomShooters[rng.nextInt(bottomShooters.size)]
-                            Triple(picked, ProjectileKind.ENEMY_SQUIGGLY, 395f)
+                            Triple(picked, ProjectileKind.ENEMY_SQUIGGLY, 310f)
                         }
                     }
                     shooter.fireTelegraphTimer = 0.16f
@@ -922,32 +930,36 @@ class GameEngine(
             EnemyType.STRIKER -> {
                 projectiles += Projectile(
                     x = enemy.x - 10f, y = enemy.y + 18f,
-                    vx = -34f, vy = 370f,
+                    vx = -26f, vy = 265f,
                     fromPlayer = false, kind = ProjectileKind.ENEMY_PLASMA, damage = 1, radius = 5.5f
                 )
                 projectiles += Projectile(
                     x = enemy.x + 10f, y = enemy.y + 18f,
-                    vx = 34f, vy = 370f,
+                    vx = 26f, vy = 265f,
                     fromPlayer = false, kind = ProjectileKind.ENEMY_PLASMA, damage = 1, radius = 5.5f
                 )
             }
             EnemyType.AEGIS -> {
                 projectiles += Projectile(
                     x = enemy.x, y = enemy.y + 20f,
-                    vx = 0f, vy = 340f,
+                    vx = 0f, vy = 245f,
                     fromPlayer = false, kind = ProjectileKind.ENEMY_HEAVY, damage = 1, radius = 7.5f
                 )
             }
             else -> {
-                val vx = if (aimed) {
+                val vx: Float
+                val vy: Float
+                if (aimed) {
                     val dx = player.x - enemy.x
-                    val dy = (player.y - enemy.y).coerceAtLeast(120f)
-                    val len = hypot(dx, dy)
-                    (dx / len) * 400f
+                    val dy = (player.y - enemy.y).coerceAtLeast(140f)
+                    val len = hypot(dx, dy).coerceAtLeast(1f)
+                    val speed = 285f
+                    vx = (dx / len) * speed
+                    vy = (dy / len) * speed
                 } else {
-                    0f
+                    vx = 0f
+                    vy = 265f
                 }
-                val vy = if (aimed) 390f else 360f
                 projectiles += Projectile(
                     x = enemy.x, y = enemy.y + 16f,
                     vx = vx, vy = vy,
@@ -1056,7 +1068,7 @@ class GameEngine(
             if (!t.isAlive) continue
             t.fireTimer -= dt * phaseRateMult
             if (t.fireTimer <= 0f) {
-                t.fireTimer = 0.95f + rng.nextFloat() * 0.45f
+                t.fireTimer = 1.35f + rng.nextFloat() * 0.55f
                 val tx = b.x + t.offsetX
                 val ty = b.y + t.offsetY + 14f
                 val dx = player.x - tx
@@ -1064,7 +1076,7 @@ class GameEngine(
                 val dist = hypot(dx, dy)
                 projectiles += Projectile(
                     x = tx, y = ty,
-                    vx = (dx / dist) * 410f, vy = (dy / dist) * 410f,
+                    vx = (dx / dist) * 305f, vy = (dy / dist) * 305f,
                     fromPlayer = false, kind = ProjectileKind.BOSS_ORB, damage = 1, radius = 7f
                 )
             }
@@ -1073,7 +1085,7 @@ class GameEngine(
         // Core radial barrage
         b.barrageTimer -= dt * phaseRateMult
         if (b.barrageTimer <= 0f) {
-            b.barrageTimer = if (b.archetype == BossArchetype.IRON_SCORPION) 1.5f else 1.75f
+            b.barrageTimer = if (b.archetype == BossArchetype.IRON_SCORPION) 2.0f else 2.25f
             val fan = when (b.archetype) {
                 BossArchetype.OMEGA_INVADER -> when {
                     b.phase >= 3 -> 11
@@ -1091,7 +1103,7 @@ class GameEngine(
                 val angle = (i - (fan - 1) * 0.5f) * spread
                 projectiles += Projectile(
                     x = b.x, y = b.y + b.height * 0.45f,
-                    vx = sin(angle) * 405f, vy = cos(angle) * 405f,
+                    vx = sin(angle) * 300f, vy = cos(angle) * 300f,
                     fromPlayer = false, kind = ProjectileKind.BOSS_ORB, damage = 1, radius = 6.5f
                 )
             }
@@ -1106,7 +1118,7 @@ class GameEngine(
             BossLaserState.IDLE -> {
                 if (b.laserTimer <= 0f) {
                     b.laserState = BossLaserState.TELEGRAPH
-                    b.laserTimer = 1.05f
+                    b.laserTimer = 1.25f
                     b.laserX = b.x
                     b.laserTargetX = player.x
                     emitSound(SoundEvent.BOSS_WARNING)
@@ -1116,12 +1128,12 @@ class GameEngine(
                 b.laserX = b.x
                 if (b.laserTimer <= 0f) {
                     b.laserState = BossLaserState.FIRING
-                    b.laserTimer = 0.85f
+                    b.laserTimer = 0.80f
                     emitSound(SoundEvent.BOSS_LASER)
                 }
             }
             BossLaserState.FIRING -> {
-                b.laserX += (b.laserTargetX - b.laserX) * (dt * 2.2f)
+                b.laserX += (b.laserTargetX - b.laserX) * (dt * 1.6f)
                 // Laser damages bunkers & player unless dashing/invuln
                 for (bunker in bunkers) {
                     if (abs(b.laserX - bunker.centerX) <= bunker.width * 0.5f + 16f) {
@@ -1168,8 +1180,8 @@ class GameEngine(
                         projectiles += Projectile(
                             x = b.x + sin(offset) * 64f,
                             y = b.y + b.height * 0.52f,
-                            vx = sin(a) * 395f,
-                            vy = cos(a) * 395f,
+                            vx = sin(a) * 300f,
+                            vy = cos(a) * 300f,
                             fromPlayer = false,
                             kind = ProjectileKind.ENEMY_PLASMA,
                             damage = 1,
@@ -1182,8 +1194,8 @@ class GameEngine(
                             projectiles += Projectile(
                                 x = b.x + flank * 88f,
                                 y = b.y + b.height * 0.48f,
-                                vx = sin(a) * 425f,
-                                vy = cos(a) * 425f,
+                                vx = sin(a) * 320f,
+                                vy = cos(a) * 320f,
                                 fromPlayer = false,
                                 kind = ProjectileKind.BOSS_ORB,
                                 damage = 1,
@@ -1219,8 +1231,8 @@ class GameEngine(
                             projectiles += Projectile(
                                 x = cx,
                                 y = cy,
-                                vx = sin(angle) * 420f,
-                                vy = cos(angle) * 420f,
+                                vx = sin(angle) * 315f,
+                                vy = cos(angle) * 315f,
                                 fromPlayer = false,
                                 kind = if (isHeavy) ProjectileKind.ENEMY_HEAVY else ProjectileKind.BOSS_ORB,
                                 damage = 1,
@@ -1267,8 +1279,8 @@ class GameEngine(
                         projectiles += Projectile(
                             x = sx,
                             y = sy,
-                            vx = sin(angle) * 380f,
-                            vy = cos(angle) * 380f,
+                            vx = sin(angle) * 295f,
+                            vy = cos(angle) * 295f,
                             fromPlayer = false,
                             kind = ProjectileKind.ENEMY_PLASMA,
                             damage = 1,
@@ -1304,7 +1316,7 @@ class GameEngine(
                             val angle = aim + offset
                             projectiles += Projectile(
                                 x = b.x, y = b.y + b.height * 0.45f,
-                                vx = sin(angle) * 415f, vy = cos(angle) * 415f,
+                                vx = sin(angle) * 315f, vy = cos(angle) * 315f,
                                 fromPlayer = false, kind = ProjectileKind.BOSS_ORB, damage = 1, radius = 6.5f
                             )
                         }
@@ -1312,7 +1324,7 @@ class GameEngine(
                             val angle = aim + flank * 0.45f
                             projectiles += Projectile(
                                 x = b.x + flank * 58f, y = b.y + 18f,
-                                vx = sin(angle) * 390f, vy = cos(angle) * 390f,
+                                vx = sin(angle) * 300f, vy = cos(angle) * 300f,
                                 fromPlayer = false, kind = ProjectileKind.ENEMY_PLASMA, damage = 1, radius = 5.5f
                             )
                         }
@@ -1359,8 +1371,8 @@ class GameEngine(
                         projectiles += Projectile(
                             x = b.x + sin(sweep) * 36f,
                             y = b.y + b.height * 0.42f,
-                            vx = sin(sweep) * 395f,
-                            vy = cos(sweep) * 395f,
+                            vx = sin(sweep) * 305f,
+                            vy = cos(sweep) * 305f,
                             fromPlayer = false,
                             kind = ProjectileKind.BOSS_ORB,
                             damage = 1,
@@ -1472,7 +1484,7 @@ class GameEngine(
                 }
 
                 if (player.invulnTimer <= 0f &&
-                    hypot(p.x - player.x, p.y - player.y) <= player.radius * 0.78f + p.radius
+                    hypot(p.x - player.x, p.y - player.y) <= player.radius * 0.62f + p.radius * 0.85f
                 ) {
                     damagePlayer()
                     removed[i] = true

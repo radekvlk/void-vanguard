@@ -402,4 +402,37 @@ class GameEngineTest {
         assertTrue(engine.player.x.isFinite())
         assertTrue(engine.projectiles.all { it.x.isFinite() && it.y.isFinite() && it.vx.isFinite() && it.vy.isFinite() })
     }
+
+    @Test
+    fun `campaign sector 3 wave 2 has wide horizontal sweep, controlled descent, and capped enemy projectiles`() {
+        val engine = GameEngine(Random(25))
+        engine.startRun(GameMode.CAMPAIGN, 3, PlayerProfile(autoFireEnabled = false, difficulty = DifficultyLevel.NORMAL))
+        // Advance from wave 1 to wave 2 (5x11 = 55 enemies)
+        engine.enemies.clear()
+        engine.step(0.016f, PlayerInput())
+        repeat(30) { engine.step(0.05f, PlayerInput()) }
+        assertEquals(2, engine.waveInSector)
+        assertEquals(55, engine.enemies.size)
+
+        val formationLeft = engine.enemies.minOf { it.homeX }
+        val formationRight = engine.enemies.maxOf { it.homeX }
+        val formationSpan = formationRight - formationLeft
+        val availableArenaSpan = (WorldCoords.ARENA_RIGHT - 28f) - (WorldCoords.ARENA_LEFT + 28f)
+        val sweepMargin = availableArenaSpan - formationSpan
+        assertTrue("Horizontal sweep should be >= 200f but was $sweepMargin", sweepMargin >= 200f)
+
+        val initialHomeY = engine.enemies.minOf { it.homeY }
+        var maxObservedEnemyProjectiles = 0
+        repeat(200) {
+            engine.step(0.05f, PlayerInput())
+            maxObservedEnemyProjectiles = maxOf(
+                maxObservedEnemyProjectiles,
+                engine.projectiles.count { !it.fromPlayer }
+            )
+        }
+
+        val verticalDrop = engine.enemies.minOf { it.homeY } - initialHomeY
+        assertTrue("Formation homeY dropped too fast over 10s: $verticalDrop", verticalDrop < 60f)
+        assertTrue("Enemy projectile count exceeded fair cap: $maxObservedEnemyProjectiles", maxObservedEnemyProjectiles <= 10)
+    }
 }
