@@ -354,7 +354,7 @@ fun LeaderboardScreen(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.weight(0.14f)
+                        modifier = Modifier.weight(0.13f)
                     )
                     Text(
                         text = "PILOT",
@@ -362,7 +362,7 @@ fun LeaderboardScreen(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.weight(0.26f)
+                        modifier = Modifier.weight(0.24f)
                     )
                     Text(
                         text = "SCORE",
@@ -371,7 +371,7 @@ fun LeaderboardScreen(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         textAlign = TextAlign.End,
-                        modifier = Modifier.weight(0.28f)
+                        modifier = Modifier.weight(0.27f)
                     )
                     Text(
                         text = if (selectedMode == GameMode.CLASSIC_1978) "WAVE" else "LEVEL",
@@ -380,7 +380,7 @@ fun LeaderboardScreen(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(0.20f)
+                        modifier = Modifier.weight(0.19f)
                     )
                     Text(
                         text = "DIFF",
@@ -389,7 +389,7 @@ fun LeaderboardScreen(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         textAlign = TextAlign.End,
-                        modifier = Modifier.weight(0.12f)
+                        modifier = Modifier.weight(0.17f)
                     )
                 }
 
@@ -476,11 +476,12 @@ fun LeaderboardScreen(
                             } else {
                                 "LVL ${entry.sectorReached}-${entry.waveReached}"
                             }
-                            val diffShort = when (entry.difficulty.displayName) {
-                                "EASY" -> "ESY"
-                                "HARD" -> "HRD"
-                                else -> "NRM"
+                            val diffLabel = if (!foldInfo.isWideScreen && entry.difficulty == DifficultyLevel.NORMAL) {
+                                "NORM"
+                            } else {
+                                entry.difficulty.displayName
                             }
+                            val diffColor = difficultyBadgeColor(entry.difficulty)
 
                             Row(
                                 modifier = Modifier
@@ -500,7 +501,7 @@ fun LeaderboardScreen(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Black,
                                     fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.weight(0.14f)
+                                    modifier = Modifier.weight(0.13f)
                                 )
                                 Text(
                                     text = entry.pilotName,
@@ -510,7 +511,7 @@ fun LeaderboardScreen(
                                     fontFamily = FontFamily.Monospace,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(0.26f)
+                                    modifier = Modifier.weight(0.24f)
                                 )
                                 Text(
                                     text = formatDimLeadingZeroScore(
@@ -521,7 +522,7 @@ fun LeaderboardScreen(
                                     fontWeight = FontWeight.Black,
                                     fontFamily = FontFamily.Monospace,
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.weight(0.28f)
+                                    modifier = Modifier.weight(0.27f)
                                 )
                                 Text(
                                     text = waveText,
@@ -532,16 +533,18 @@ fun LeaderboardScreen(
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     softWrap = false,
-                                    modifier = Modifier.weight(0.20f)
+                                    modifier = Modifier.weight(0.19f)
                                 )
                                 Text(
-                                    text = diffShort,
-                                    color = colors.textMuted,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    text = diffLabel,
+                                    color = diffColor,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
                                     fontFamily = FontFamily.Monospace,
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.weight(0.12f)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.weight(0.17f)
                                 )
                             }
                         }

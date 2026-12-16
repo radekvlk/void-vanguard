@@ -705,8 +705,15 @@ private data class TitleScoreRow(
     val pilotName: String,
     val score: Int,
     val waveTag: String,
+    val difficulty: DifficultyLevel,
     val isMine: Boolean
 )
+
+internal fun difficultyBadgeColor(difficulty: DifficultyLevel): Color = when (difficulty) {
+    DifficultyLevel.EASY -> Color(0xFF38FF9C)
+    DifficultyLevel.NORMAL -> Color(0xFF00F0FF)
+    DifficultyLevel.HARD -> Color(0xFFFF4D6D)
+}
 
 @Composable
 private fun TitleLeaderboardCard(
@@ -736,6 +743,7 @@ private fun TitleLeaderboardCard(
                     pilotName = if (e.playerId == currentPlayerId) "${e.pilotName} (YOU)" else e.pilotName,
                     score = e.score,
                     waveTag = tag,
+                    difficulty = e.difficulty,
                     isMine = e.playerId == currentPlayerId
                 )
             }
@@ -750,6 +758,7 @@ private fun TitleLeaderboardCard(
                     pilotName = e.pilotName,
                     score = e.score,
                     waveTag = tag,
+                    difficulty = e.difficulty,
                     isMine = false
                 )
             }
@@ -1013,7 +1022,7 @@ private fun TitleLeaderboardCard(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Black,
                                 fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.width(44.dp)
+                                modifier = Modifier.width(42.dp)
                             )
                             Text(
                                 text = row.pilotName,
@@ -1025,20 +1034,49 @@ private fun TitleLeaderboardCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = formatDimLeadingZeroScore(row.score, brightColor = if (rank == 1) Color(0xFFFFE588) else Color.White),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(end = 12.dp)
-                            )
-                            Text(
-                                text = row.waveTag,
-                                color = if (rank == 1) Color(0xFFFFD65A) else Color(0xFF93AAB8),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
+                            val diffColor = difficultyBadgeColor(row.difficulty)
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = formatDimLeadingZeroScore(row.score, brightColor = if (rank == 1) Color(0xFFFFE588) else Color.White),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = row.waveTag,
+                                        color = if (rank == 1) Color(0xFFFFD65A) else Color(0xFF93AAB8),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(diffColor.copy(alpha = 0.16f))
+                                            .border(0.8.dp, diffColor.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = row.difficulty.displayName,
+                                            color = diffColor,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

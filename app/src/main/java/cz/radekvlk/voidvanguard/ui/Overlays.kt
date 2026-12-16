@@ -350,26 +350,39 @@ fun GamePhaseOverlay(
                                         fontFamily = FontFamily.Monospace,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Text(
-                                        text = if (entry.mode == GameMode.CLASSIC_1978) {
-                                            "W${entry.waveReached}"
-                                        } else {
-                                            "LVL ${entry.sectorReached}-${entry.waveReached}"
-                                        },
-                                        color = colors.textMuted,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = FontFamily.Monospace,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(end = 8.dp)
-                                    )
-                                    Text(
-                                        text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
+                                    val diffColor = difficultyBadgeColor(entry.difficulty)
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = if (entry.mode == GameMode.CLASSIC_1978) {
+                                                    "W${entry.waveReached}"
+                                                } else {
+                                                    "LVL ${entry.sectorReached}-${entry.waveReached}"
+                                                },
+                                                color = colors.textMuted,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = FontFamily.Monospace,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            Text(
+                                                text = entry.difficulty.displayName,
+                                                color = diffColor,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Black,
+                                                fontFamily = FontFamily.Monospace,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         } else {
@@ -406,26 +419,39 @@ fun GamePhaseOverlay(
                                         fontFamily = FontFamily.Monospace,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Text(
-                                        text = if (entry.mode == GameMode.CLASSIC_1978) {
-                                            "W${entry.waveReached}"
-                                        } else {
-                                            "LVL ${entry.sectorReached}-${entry.waveReached}"
-                                        },
-                                        color = colors.textMuted,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = FontFamily.Monospace,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(end = 8.dp)
-                                    )
-                                    Text(
-                                        text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
+                                    val diffColor = difficultyBadgeColor(entry.difficulty)
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = if (entry.mode == GameMode.CLASSIC_1978) {
+                                                    "W${entry.waveReached}"
+                                                } else {
+                                                    "LVL ${entry.sectorReached}-${entry.waveReached}"
+                                                },
+                                                color = colors.textMuted,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = FontFamily.Monospace,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                            Text(
+                                                text = entry.difficulty.displayName,
+                                                color = diffColor,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Black,
+                                                fontFamily = FontFamily.Monospace,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
