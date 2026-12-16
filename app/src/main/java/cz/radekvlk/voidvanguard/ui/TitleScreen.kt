@@ -80,6 +80,7 @@ fun TitleScreen(
     currentPlayerId: String,
     onlineStatus: OnlineSyncStatus,
     foldInfo: FoldLayoutInfo,
+    initialMode: GameMode = GameMode.CLASSIC_1978,
     onStartGame: (GameMode, Int) -> Unit,
     onSelectDifficulty: (DifficultyLevel) -> Unit,
     onRefreshOnline: () -> Unit,
@@ -90,8 +91,8 @@ fun TitleScreen(
     onCheckUpdates: (() -> Unit)? = null
 ) {
     val colors = profile.selectedTheme.toVoidColors()
-    var selectedMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
-    var leaderboardTabMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
+    var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
+    var leaderboardTabMode by remember(initialMode) { mutableStateOf(initialMode) }
     var leaderboardScopeOnline by remember { mutableStateOf(true) }
     var showPilotDialog by remember { mutableStateOf(false) }
     var selectedSector by remember(profile.highestUnlockedSector) {
@@ -704,6 +705,7 @@ private fun TitleLeaderboardCard(
         if (showOnline) {
             onlineEntries[activeTab].orEmpty().take(6).map { e ->
                 val tag = when {
+                    e.mode == GameMode.CAMPAIGN && e.sectorReached > 5 -> "L${e.sectorReached}W${e.waveReached}"
                     e.victory -> "CLR"
                     e.mode == GameMode.CAMPAIGN -> "L${e.sectorReached}W${e.waveReached}"
                     else -> "W${e.waveReached}"
@@ -718,6 +720,7 @@ private fun TitleLeaderboardCard(
         } else {
             LeaderboardLogic.entriesForMode(entries, activeTab).take(6).map { e ->
                 val tag = when {
+                    e.mode == GameMode.CAMPAIGN && e.sectorReached > 5 -> "L${e.sectorReached}W${e.waveReached}"
                     e.victory -> "CLR"
                     e.mode == GameMode.CAMPAIGN -> "L${e.sectorReached}W${e.waveReached}"
                     else -> "W${e.waveReached}"

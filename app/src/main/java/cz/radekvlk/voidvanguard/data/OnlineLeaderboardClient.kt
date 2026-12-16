@@ -78,7 +78,7 @@ object OnlineLeaderboardProtocol {
             append("\"mode\":\"").append(entry.mode.name).append("\",")
             append("\"difficulty\":\"").append(entry.difficulty.name).append("\",")
             append("\"waveReached\":").append(entry.waveReached.coerceAtLeast(1)).append(',')
-            append("\"sectorReached\":").append(entry.sectorReached.coerceIn(1, 5)).append(',')
+            append("\"sectorReached\":").append(entry.sectorReached.coerceIn(1, 999)).append(',')
             append("\"victory\":").append(entry.victory).append(',')
             append("\"timestampMs\":").append(entry.timestampMs.coerceAtLeast(1L))
             append('}')
@@ -136,6 +136,55 @@ object OnlineLeaderboardProtocol {
             .toList()
     }
 
+    /**
+     * Merges a newly submitted score for [playerId] optimistically into [snapshot]
+     * so UI boards reflect new high scores immediately before network sync finishes.
+     */
+    fun mergeOptimisticEntry(
+        snapshot: OnlineLeaderboardSnapshot,
+        playerId: String,
+        entry: HighScoreEntry
+    ): OnlineLeaderboardSnapshot {
+        if (entry.score <= 0) return snapshot
+        val cleanId = sanitizePlayerId(playerId)
+        val cleanName = LeaderboardLogic.sanitizePilotName(entry.pilotName)
+        val cleanSector = entry.sectorReached.coerceIn(1, 999)
+        val cleanWave = entry.waveReached.coerceAtLeast(1)
+
+        val updatedByMode = linkedMapOf<GameMode, List<OnlineScoreEntry>>()
+        for (mode in GameMode.entries) {
+            val renamed = snapshot.entriesFor(mode).map { row ->
+                if (row.playerId == cleanId) row.copy(pilotName = cleanName) else row
+            }
+            if (mode == entry.mode) {
+                val existing = renamed.firstOrNull { it.playerId == cleanId }
+                val shouldReplace = existing == null ||
+                    entry.score > existing.score ||
+                    (entry.score == existing.score && cleanWave > existing.waveReached)
+                val nextList = if (shouldReplace) {
+                    val candidate = OnlineScoreEntry(
+                        playerId = cleanId,
+                        pilotName = cleanName,
+                        score = entry.score,
+                        mode = entry.mode,
+                        difficulty = entry.difficulty,
+                        waveReached = cleanWave,
+                        sectorReached = cleanSector,
+                        victory = entry.victory,
+                        timestampMs = entry.timestampMs
+                    )
+                    sortAndLimit(renamed.filterNot { it.playerId == cleanId } + candidate)
+                } else {
+                    sortAndLimit(renamed)
+                }
+                updatedByMode[mode] = nextList
+            } else {
+                updatedByMode[mode] = sortAndLimit(renamed)
+            }
+        }
+        return snapshot.copy(entriesByMode = updatedByMode)
+    }
+
     fun serializeCache(snapshot: OnlineLeaderboardSnapshot): String {
         return buildString {
             append("fetched|").append(snapshot.fetchedAtMs).append('\n')
@@ -148,7 +197,7 @@ object OnlineLeaderboardProtocol {
                         .append(e.mode.name).append('|')
                         .append(e.difficulty.name).append('|')
                         .append(e.waveReached.coerceAtLeast(1)).append('|')
-                        .append(e.sectorReached.coerceIn(1, 5)).append('|')
+                        .append(e.sectorReached.coerceIn(1, 999)).append('|')
                         .append(e.victory).append('|')
                         .append(e.timestampMs)
                         .append('\n')
@@ -182,7 +231,7 @@ object OnlineLeaderboardProtocol {
                 val mode = GameMode.valueOf(parts[4])
                 val difficulty = DifficultyLevel.valueOf(parts[5])
                 val wave = parts[6].toInt().coerceAtLeast(1)
-                val sector = parts[7].toInt().coerceIn(1, 5)
+                val sector = parts[7].toInt().coerceIn(1, 999)
                 val victory = parts[8].toBooleanStrict()
                 val ts = parts[9].toLong()
                 OnlineScoreEntry(
@@ -232,7 +281,7 @@ object OnlineLeaderboardProtocol {
             val diffStr = obj["difficulty"] as? String ?: DifficultyLevel.NORMAL.name
             val difficulty = runCatching { DifficultyLevel.valueOf(diffStr) }.getOrDefault(DifficultyLevel.NORMAL)
             val wave = ((obj["waveReached"] as? Number)?.toInt() ?: 1).coerceAtLeast(1)
-            val sector = ((obj["sectorReached"] as? Number)?.toInt() ?: 1).coerceIn(1, 5)
+            val sector = ((obj["sectorReached"] as? Number)?.toInt() ?: 1).coerceIn(1, 999)
             val victory = (obj["victory"] as? Boolean) ?: false
             val ts = (obj["timestampMs"] as? Number)?.toLong() ?: 0L
             OnlineScoreEntry(

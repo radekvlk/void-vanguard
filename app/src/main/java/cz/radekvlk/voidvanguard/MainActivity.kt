@@ -27,6 +27,7 @@ import cz.radekvlk.voidvanguard.data.FreezeWatchdog
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
 import cz.radekvlk.voidvanguard.data.LeaderboardLogic
 import cz.radekvlk.voidvanguard.data.OnlineLeaderboardClient
+import cz.radekvlk.voidvanguard.data.OnlineLeaderboardProtocol
 import cz.radekvlk.voidvanguard.data.OnlineLeaderboardSnapshot
 import cz.radekvlk.voidvanguard.data.OnlineSyncStatus
 import cz.radekvlk.voidvanguard.data.ProfileMutations
@@ -108,6 +109,7 @@ class MainActivity : ComponentActivity() {
             var screen by remember { mutableStateOf(AppScreen.TITLE) }
             var leaderboardInitialMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
             var hasSavedHighScore by remember { mutableStateOf(false) }
+            var hasRecordedRunOutcome by remember { mutableStateOf(false) }
             var savedHighScoreId by remember { mutableStateOf<Long?>(null) }
             var showSettings by remember { mutableStateOf(false) }
             var showUpdateDialog by remember { mutableStateOf(false) }
@@ -200,6 +202,13 @@ class MainActivity : ComponentActivity() {
 
             val submitEntryOnline: (HighScoreEntry) -> Unit = { entry ->
                 onlineCache.enqueuePendingSubmission(entry)
+                val optimisticSnapshot = OnlineLeaderboardProtocol.mergeOptimisticEntry(
+                    snapshot = onlineSnapshot,
+                    playerId = playerId,
+                    entry = entry
+                )
+                onlineSnapshot = optimisticSnapshot
+                onlineCache.saveCachedSnapshot(optimisticSnapshot)
                 coroutineScope.launch {
                     onlineStatus = OnlineSyncStatus.SYNCING
                     val res = withContext(Dispatchers.IO) {
@@ -253,6 +262,7 @@ class MainActivity : ComponentActivity() {
                 lastMode = mode
                 lastStartSector = sector
                 hasSavedHighScore = false
+                hasRecordedRunOutcome = false
                 savedHighScoreId = null
                 lastOnlineRank = null
                 audioEngine.stopUfoLoop()
@@ -290,6 +300,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val persistCurrentRunIfNeeded: () -> Unit = {
+                if (!hasSavedHighScore && gameEngine.score > 0) {
+                    saveHighScoreForCurrentRun(profile.lastPilotName)
+                }
+                if (!hasRecordedRunOutcome && (gameEngine.runStarCores > 0 || gameEngine.score > 0)) {
+                    val nextProfile = ProfileMutations.recordRunOutcome(
+                        profile = profile,
+                        mode = gameEngine.mode,
+                        score = gameEngine.score,
+                        earnedCores = gameEngine.runStarCores,
+                        reachedSector = gameEngine.sector,
+                        victory = gameEngine.phase == GamePhase.VICTORY || gameEngine.hasClearedCampaign
+                    )
+                    updateProfile(nextProfile)
+                    hasRecordedRunOutcome = true
+                }
+            }
+
             BackHandler(enabled = screen != AppScreen.TITLE || showSettings || showUpdateDialog) {
                 when {
                     showUpdateDialog -> showUpdateDialog = false
@@ -301,6 +329,7 @@ class MainActivity : ComponentActivity() {
                             gameEngine.setPaused(true)
                         } else {
                             audioEngine.stopUfoLoop()
+                            persistCurrentRunIfNeeded()
                             screen = AppScreen.TITLE
                         }
                     }
@@ -317,6 +346,7 @@ class MainActivity : ComponentActivity() {
                             currentPlayerId = playerId,
                             onlineStatus = onlineStatus,
                             foldInfo = foldInfo,
+                            initialMode = lastMode,
                             onStartGame = launchRun,
                             onSelectDifficulty = { diff -> updateProfile(profile.copy(difficulty = diff)) },
                             onRefreshOnline = refreshOnlineLeaderboard,
@@ -385,47 +415,48 @@ class MainActivity : ComponentActivity() {
                                 if (LeaderboardLogic.isNewTopRecord(leaderboardEntries, hud.mode, hud.score)) {
                                     audioEngine.playNewRecordFanfare()
                                 }
-                                val nextProfile = ProfileMutations.recordRunOutcome(
-                                    profile = profile,
-                                    mode = hud.mode,
-                                    score = hud.score,
-                                    earnedCores = hud.runStarCores,
-                                    reachedSector = hud.sector,
-                                    victory = hud.phase == GamePhase.VICTORY
-                                )
-                                updateProfile(nextProfile)
+                                if (!hasRecordedRunOutcome) {
+                                    val nextProfile = ProfileMutations.recordRunOutcome(
+                                        profile = profile,
+                                        mode = hud.mode,
+                                        score = hud.score,
+                                        earnedCores = hud.runStarCores,
+                                        reachedSector = hud.sector,
+                                        victory = hud.phase == GamePhase.VICTORY || gameEngine.hasClearedCampaign
+                                    )
+                                    updateProfile(nextProfile)
+                                    hasRecordedRunOutcome = true
+                                }
                             },
                             onSaveHighScore = saveHighScoreForCurrentRun,
                             onOpenLeaderboard = {
+                                persistCurrentRunIfNeeded()
                                 leaderboardInitialMode = gameEngine.mode
                                 screen = AppScreen.LEADERBOARD
                             },
                             onContinueEndless = {
                                 hasSavedHighScore = false
+                                hasRecordedRunOutcome = false
                                 savedHighScoreId = null
                                 lastOnlineRank = null
                             },
                             onRestartRun = {
-                                if (gameEngine.mode == GameMode.CAMPAIGN && gameEngine.phase == GamePhase.VICTORY) {
+                                val fromCampaignVictory =
+                                    gameEngine.mode == GameMode.CAMPAIGN && gameEngine.phase == GamePhase.VICTORY
+                                persistCurrentRunIfNeeded()
+                                if (fromCampaignVictory) {
                                     launchRun(GameMode.CAMPAIGN, 1)
                                 } else {
                                     launchRun(lastMode, lastStartSector)
                                 }
                             },
-                            onOpenHangar = { screen = AppScreen.HANGAR },
+                            onOpenHangar = {
+                                persistCurrentRunIfNeeded()
+                                screen = AppScreen.HANGAR
+                            },
                             onExitToTitle = {
                                 audioEngine.stopUfoLoop()
-                                if (gameEngine.runStarCores > 0 || gameEngine.score > 0) {
-                                    val nextProfile = ProfileMutations.recordRunOutcome(
-                                        profile = profile,
-                                        mode = gameEngine.mode,
-                                        score = gameEngine.score,
-                                        earnedCores = gameEngine.runStarCores,
-                                        reachedSector = gameEngine.sector,
-                                        victory = false
-                                    )
-                                    updateProfile(nextProfile)
-                                }
+                                persistCurrentRunIfNeeded()
                                 screen = AppScreen.TITLE
                             }
                         )

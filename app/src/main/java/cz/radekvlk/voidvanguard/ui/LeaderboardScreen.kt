@@ -451,6 +451,7 @@ fun LeaderboardScreen(
                                 else -> colors.primary.copy(alpha = 0.18f)
                             }
                             val waveText = when {
+                                entry.mode == GameMode.CAMPAIGN && entry.sectorReached > 5 -> "L${entry.sectorReached}•W${entry.waveReached}"
                                 entry.victory -> "CLEAR"
                                 entry.mode == GameMode.CAMPAIGN -> "L${entry.sectorReached}•W${entry.waveReached}"
                                 else -> "W${entry.waveReached}"

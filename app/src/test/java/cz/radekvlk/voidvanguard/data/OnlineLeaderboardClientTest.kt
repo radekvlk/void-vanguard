@@ -171,4 +171,100 @@ class OnlineLeaderboardClientTest {
         assertEquals(snapshot.entriesFor(GameMode.CAMPAIGN), restored.entriesFor(GameMode.CAMPAIGN))
         assertTrue(restored.entriesFor(GameMode.ENDLESS).isEmpty())
     }
+
+    @Test
+    fun `level 6 plus sectorReached and high scores above 200k roundtrip without clamping to 5`() {
+        val entry = HighScoreEntry(
+            id = 777L,
+            pilotName = "BOB",
+            score = 850_000,
+            mode = GameMode.CAMPAIGN,
+            difficulty = DifficultyLevel.NORMAL,
+            waveReached = 3,
+            sectorReached = 7,
+            victory = true,
+            timestampMs = 1700009999000L
+        )
+        val payload = OnlineLeaderboardProtocol.buildSubmitPayload("player-bob-1234", entry)
+        val parsedPayload = MiniJson.parse(payload) as Map<*, *>
+        assertEquals(850_000L, parsedPayload["score"])
+        assertEquals(7L, parsedPayload["sectorReached"])
+
+        val rawResponse = """
+            {
+              "ok": true,
+              "scores": {
+                "CLASSIC_1978": [],
+                "CAMPAIGN": [$payload],
+                "ENDLESS": []
+              }
+            }
+        """.trimIndent()
+        val parsedSnapshot = OnlineLeaderboardProtocol.parseScoresResponse(rawResponse, nowMs = 9999L)
+        val campaign = parsedSnapshot.entriesFor(GameMode.CAMPAIGN)
+        assertEquals(1, campaign.size)
+        assertEquals(7, campaign[0].sectorReached)
+        assertEquals(850_000, campaign[0].score)
+
+        val cached = OnlineLeaderboardProtocol.deserializeCache(OnlineLeaderboardProtocol.serializeCache(parsedSnapshot))
+        assertEquals(7, cached.entriesFor(GameMode.CAMPAIGN)[0].sectorReached)
+        assertEquals(850_000, cached.entriesFor(GameMode.CAMPAIGN)[0].score)
+    }
+
+    @Test
+    fun `mergeOptimisticEntry promotes higher score to rank 1 and does not downgrade existing record`() {
+        val myId = "player-me-123456"
+        val otherId = "player-other-1234"
+        val initial = OnlineLeaderboardSnapshot(
+            entriesByMode = mapOf(
+                GameMode.CAMPAIGN to listOf(
+                    OnlineScoreEntry(
+                        playerId = otherId,
+                        pilotName = "ACE",
+                        score = 150_700,
+                        mode = GameMode.CAMPAIGN,
+                        difficulty = DifficultyLevel.NORMAL,
+                        waveReached = 4,
+                        sectorReached = 1,
+                        victory = false,
+                        timestampMs = 1000L
+                    ),
+                    OnlineScoreEntry(
+                        playerId = myId,
+                        pilotName = "BOB",
+                        score = 57_000,
+                        mode = GameMode.CAMPAIGN,
+                        difficulty = DifficultyLevel.NORMAL,
+                        waveReached = 2,
+                        sectorReached = 2,
+                        victory = false,
+                        timestampMs = 1000L
+                    )
+                )
+            )
+        )
+
+        val newRecord = HighScoreEntry(
+            id = 2000L,
+            pilotName = "BOB",
+            score = 250_000,
+            mode = GameMode.CAMPAIGN,
+            difficulty = DifficultyLevel.NORMAL,
+            waveReached = 2,
+            sectorReached = 4,
+            victory = false,
+            timestampMs = 2000L
+        )
+        val promoted = OnlineLeaderboardProtocol.mergeOptimisticEntry(initial, myId, newRecord)
+        val campaignAfterPromote = promoted.entriesFor(GameMode.CAMPAIGN)
+        assertEquals(2, campaignAfterPromote.size)
+        assertEquals(myId, campaignAfterPromote[0].playerId)
+        assertEquals(250_000, campaignAfterPromote[0].score)
+        assertEquals(4, campaignAfterPromote[0].sectorReached)
+
+        val lowerRun = newRecord.copy(id = 3000L, score = 40_000, sectorReached = 2, timestampMs = 3000L)
+        val unchanged = OnlineLeaderboardProtocol.mergeOptimisticEntry(promoted, myId, lowerRun)
+        val campaignAfterLower = unchanged.entriesFor(GameMode.CAMPAIGN)
+        assertEquals(250_000, campaignAfterLower[0].score)
+    }
 }

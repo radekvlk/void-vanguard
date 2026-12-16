@@ -413,18 +413,20 @@ fun GamePhaseOverlay(
 
                 when (hud.phase) {
                     GamePhase.PAUSED -> {
+                        val exitLabel = if (hud.score > 0 && !hasSavedHighScore) "SAVE & EXIT TO MENU" else "EXIT TO COMMAND"
                         NeonActionButton("RESUME", colors.primary, onResume, Modifier.fillMaxWidth())
                         Spacer(modifier = Modifier.height(10.dp))
                         NeonActionButton("SETTINGS", colors.secondary, onOpenSettings, Modifier.fillMaxWidth())
                         Spacer(modifier = Modifier.height(10.dp))
                         NeonActionButton("RESTART RUN", colors.shield, onRestart, Modifier.fillMaxWidth())
                         Spacer(modifier = Modifier.height(10.dp))
-                        NeonActionButton("EXIT TO COMMAND", colors.danger, onExitToTitle, Modifier.fillMaxWidth())
+                        NeonActionButton(exitLabel, colors.danger, onExitToTitle, Modifier.fillMaxWidth())
                     }
                     GamePhase.SECTOR_CLEAR -> {
+                        val exitLabel = if (hud.score > 0 && !hasSavedHighScore) "SAVE & EXIT TO MENU" else "EXIT TO COMMAND"
                         NeonActionButton("LAUNCH LEVEL ${hud.sector + 1}", colors.shield, onNextSector, Modifier.fillMaxWidth())
                         Spacer(modifier = Modifier.height(10.dp))
-                        NeonActionButton("EXIT TO COMMAND", colors.primary, onExitToTitle, Modifier.fillMaxWidth())
+                        NeonActionButton(exitLabel, colors.primary, onExitToTitle, Modifier.fillMaxWidth())
                     }
                     GamePhase.VICTORY, GamePhase.GAME_OVER -> {
                         if (hud.phase == GamePhase.VICTORY) {
