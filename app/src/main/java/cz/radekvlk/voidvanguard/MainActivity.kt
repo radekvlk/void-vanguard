@@ -180,6 +180,8 @@ class MainActivity : ComponentActivity() {
             }
 
             val refreshOnlineLeaderboard: () -> Unit = {
+                val localEntriesSnapshot = leaderboardEntries
+                val pilotNameSnapshot = profile.lastPilotName
                 coroutineScope.launch {
                     onlineStatus = OnlineSyncStatus.SYNCING
                     val result = withContext(Dispatchers.IO) {
@@ -201,10 +203,10 @@ class MainActivity : ComponentActivity() {
                         if (serverSnap != null) {
                             var currentSnap: OnlineLeaderboardSnapshot = serverSnap
                             val higherLocals = OnlineLeaderboardProtocol.findHigherLocalEntriesToSync(
-                                localEntries = leaderboardEntries,
+                                localEntries = localEntriesSnapshot,
                                 serverSnapshot = currentSnap,
                                 playerId = playerId,
-                                pilotName = profile.lastPilotName
+                                pilotName = pilotNameSnapshot
                             )
                             for (localEntry in higherLocals) {
                                 val syncRes = onlineClient.submitScore(playerId, localEntry)
