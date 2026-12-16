@@ -226,4 +226,37 @@ class LeaderboardLogicTest {
         assertEquals(240_000, campaign.first().score)
         assertTrue(campaign.first().victory)
     }
+
+    @Test
+    fun `reconcileLocalWithProfile and recordRunOutcome preserve level 7+ unlocks without clamping to 5`() {
+        val entries = listOf(
+            HighScoreEntry(
+                id = 700L,
+                pilotName = "BOB",
+                score = 856_430,
+                mode = GameMode.CAMPAIGN,
+                difficulty = DifficultyLevel.EASY,
+                waveReached = 4,
+                sectorReached = 7,
+                victory = true,
+                timestampMs = 700L
+            )
+        )
+        val (_, reconciled) = LeaderboardLogic.reconcileLocalWithProfile(
+            existing = entries,
+            profile = PlayerProfile(highestUnlockedSector = 5, campaignBestScore = 856_430),
+            nowMs = 900L
+        )
+        assertEquals(7, reconciled.highestUnlockedSector)
+
+        val updated = ProfileMutations.recordRunOutcome(
+            profile = reconciled,
+            mode = GameMode.CAMPAIGN,
+            score = 920_000,
+            earnedCores = 40,
+            reachedSector = 8,
+            victory = true
+        )
+        assertEquals(8, updated.highestUnlockedSector)
+    }
 }

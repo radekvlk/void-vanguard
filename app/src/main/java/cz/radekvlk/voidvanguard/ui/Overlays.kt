@@ -351,6 +351,20 @@ fun GamePhaseOverlay(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
+                                        text = if (entry.mode == GameMode.CLASSIC_1978) {
+                                            "W${entry.waveReached}"
+                                        } else {
+                                            "LVL ${entry.sectorReached}-${entry.waveReached}"
+                                        },
+                                        color = colors.textMuted,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    )
+                                    Text(
                                         text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
@@ -391,6 +405,20 @@ fun GamePhaseOverlay(
                                         fontWeight = if (isMine) FontWeight.Black else FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace,
                                         modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = if (entry.mode == GameMode.CLASSIC_1978) {
+                                            "W${entry.waveReached}"
+                                        } else {
+                                            "LVL ${entry.sectorReached}-${entry.waveReached}"
+                                        },
+                                        color = colors.textMuted,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(end = 8.dp)
                                     )
                                     Text(
                                         text = formatDimLeadingZeroScore(entry.score, brightColor = rowColor),

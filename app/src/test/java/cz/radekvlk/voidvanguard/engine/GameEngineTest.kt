@@ -565,10 +565,10 @@ class GameEngineTest {
     }
 
     @Test
-    fun `iron scorpion turret fires ricochet shell that bounces off arena wall`() {
+    fun `iron scorpion uses flame cone, bouncing sawblades, and targeted mortars`() {
         val engine = GameEngine(Random(41))
         val scorpion = advanceToSectorBoss(engine, 2)
-        assertEquals(BossBeamMode.SWEEP_CENTER, scorpion.beamMode)
+        assertEquals(BossBeamMode.FLAME_CONE, scorpion.beamMode)
 
         scorpion.turrets.first().fireTimer = 0.01f
         engine.step(0.02f, PlayerInput())
@@ -583,6 +583,28 @@ class GameEngineTest {
         engine.step(0.02f, PlayerInput())
         assertTrue(bounceShot.vx > 0f)
         assertEquals(0, bounceShot.bouncesRemaining)
+
+        // Core barrage fires targeted BOSS_MORTAR shells that detonate at targetY
+        engine.projectiles.clear()
+        scorpion.barrageTimer = 0.01f
+        engine.step(0.02f, PlayerInput())
+        val mortars = engine.projectiles.filter { it.kind == ProjectileKind.BOSS_MORTAR }
+        assertTrue(mortars.isNotEmpty())
+        mortars.forEach {
+            it.y = it.targetY - 1f
+            it.vy = 400f
+        }
+        engine.step(0.02f, PlayerInput())
+        assertTrue(engine.projectiles.none { it.kind == ProjectileKind.BOSS_MORTAR })
+        assertTrue(engine.shockwaves.isNotEmpty())
+
+        // Flame cone firing emits BOSS_FLAME jets instead of vertical laser
+        scorpion.laserState = BossLaserState.FIRING
+        scorpion.laserTimer = 0.5f
+        scorpion.flameEmitTimer = 0.01f
+        scorpion.laserTargetX = 500f
+        engine.step(0.02f, PlayerInput())
+        assertTrue(engine.projectiles.any { it.kind == ProjectileKind.BOSS_FLAME })
     }
 
     @Test
@@ -617,34 +639,39 @@ class GameEngineTest {
     }
 
     @Test
-    fun `quantum phantom fires splitting prism orbs and uses twin-lock beams`() {
+    fun `quantum phantom fires splitting crystal spears into 4 shards and uses diagonal X-beams`() {
         val engine = GameEngine(Random(43))
         val phantom = advanceToSectorBoss(engine, 4)
-        assertEquals(BossBeamMode.TWIN_LOCK, phantom.beamMode)
+        assertEquals(BossBeamMode.DIAGONAL_X, phantom.beamMode)
 
-        // Split orb splits mid-air into 3 ENEMY_PLASMA shards
+        // Split orb shatters mid-air into 4 BOSS_SHARD daggers
         engine.projectiles.clear()
         engine.projectiles += Projectile(
             x = 500f, y = 300f, vx = 0f, vy = 260f,
-            fromPlayer = false, kind = ProjectileKind.BOSS_SPLIT_ORB, radius = 8f, splitTimer = 0.01f
+            fromPlayer = false, kind = ProjectileKind.BOSS_SPLIT_ORB, radius = 9f, splitTimer = 0.01f
         )
         engine.step(0.02f, PlayerInput())
         assertTrue(engine.projectiles.none { it.kind == ProjectileKind.BOSS_SPLIT_ORB })
-        assertEquals(3, engine.projectiles.count { !it.fromPlayer && it.kind == ProjectileKind.ENEMY_PLASMA })
+        assertEquals(4, engine.projectiles.count { !it.fromPlayer && it.kind == ProjectileKind.BOSS_SHARD })
 
-        // Twin beam damages player at offset lane while leaving center safe
+        // Diagonal X-beam leaves center target pocket safe while damaging along diagonal ray
         engine.player.invulnTimer = 0f
         val startLives = engine.player.lives
+        phantom.x = 500f
+        phantom.y = 156f
         phantom.laserState = BossLaserState.FIRING
         phantom.laserTimer = 0.5f
-        phantom.laserX = 500f
         phantom.laserTargetX = 500f
-        phantom.beamSecondaryOffset = 118f
-        engine.player.x = 500f // center lane between the twin beams
+        engine.player.x = 500f // center pocket between X legs
         engine.step(0.016f, PlayerInput())
         assertEquals(startLives, engine.player.lives)
 
-        engine.player.x = 500f + 118f // directly inside right twin beam
+        val y0 = phantom.y + phantom.height * 0.35f
+        val x0R = phantom.x + 120f
+        val x1L = 500f - 185f
+        val t = (WorldCoords.PLAYER_Y - y0) / (WorldCoords.WORLD_H - y0)
+        val rayXAtPlayer = x0R + (x1L - x0R) * t
+        engine.player.x = rayXAtPlayer
         engine.step(0.016f, PlayerInput())
         assertEquals(startLives - 1, engine.player.lives)
     }
@@ -668,5 +695,31 @@ class GameEngineTest {
         assertEquals(1, mk2Boss.weaponTier)
         assertTrue(mk2Boss.name.contains("MK-II"))
         assertFalse(mk2Boss.name.contains("INVADER", ignoreCase = true))
+    }
+
+    @Test
+    fun `campaign startRun supports starting directly on level 7 and yields sector clear`() {
+        val engine = GameEngine(Random(45))
+        engine.startRun(GameMode.CAMPAIGN, 7, PlayerProfile(autoFireEnabled = false))
+        assertEquals(7, engine.sector)
+        assertTrue(engine.hasClearedCampaign)
+
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        val b = engine.boss!!
+        assertEquals(BossArchetype.IRON_SCORPION, b.archetype)
+        assertEquals(1, b.weaponTier)
+        assertTrue(b.name.contains("MK-II"))
+        b.turrets.forEach { it.hp = 0 }
+        b.coreHp = 1
+        engine.projectiles += Projectile(
+            x = b.x, y = b.y, vx = 0f, vy = -10f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 2
+        )
+        engine.step(0.016f, PlayerInput())
+        assertEquals(GamePhase.SECTOR_CLEAR, engine.phase)
     }
 }

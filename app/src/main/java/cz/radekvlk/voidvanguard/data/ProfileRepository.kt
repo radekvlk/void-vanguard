@@ -66,7 +66,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             classicBestScore = prefs.getInt(KEY_CLASSIC_BEST, 0).coerceAtLeast(0),
             campaignBestScore = prefs.getInt(KEY_CAMPAIGN_BEST, 0).coerceAtLeast(0),
             endlessBestScore = prefs.getInt(KEY_ENDLESS_BEST, 0).coerceAtLeast(0),
-            highestUnlockedSector = prefs.getInt(KEY_HIGHEST_SECTOR, 1).coerceIn(1, 5),
+            highestUnlockedSector = prefs.getInt(KEY_HIGHEST_SECTOR, 1).coerceIn(1, 999),
             lastPilotName = lastPilotName,
             hasCustomPilotName = hasCustomPilotName,
             selectedChassis = selectedChassis,
@@ -102,7 +102,7 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             .putInt(KEY_CLASSIC_BEST, profile.classicBestScore)
             .putInt(KEY_CAMPAIGN_BEST, profile.campaignBestScore)
             .putInt(KEY_ENDLESS_BEST, profile.endlessBestScore)
-            .putInt(KEY_HIGHEST_SECTOR, profile.highestUnlockedSector.coerceIn(1, 5))
+            .putInt(KEY_HIGHEST_SECTOR, profile.highestUnlockedSector.coerceIn(1, 999))
             .putString(KEY_LAST_PILOT_NAME, LeaderboardLogic.sanitizePilotName(profile.lastPilotName))
             .putBoolean(KEY_HAS_CUSTOM_PILOT_NAME, profile.hasCustomPilotName)
             .putString(KEY_SELECTED_CHASSIS, profile.selectedChassis.name)
@@ -194,8 +194,8 @@ object ProfileMutations {
         victory: Boolean
     ): PlayerProfile {
         val unlockedSector = if (mode == GameMode.CAMPAIGN) {
-            val next = if (victory) 5 else reachedSector
-            maxOf(profile.highestUnlockedSector, next).coerceIn(1, 5)
+            val next = if (victory) maxOf(6, reachedSector) else reachedSector
+            maxOf(profile.highestUnlockedSector, next).coerceIn(1, 999)
         } else {
             profile.highestUnlockedSector
         }

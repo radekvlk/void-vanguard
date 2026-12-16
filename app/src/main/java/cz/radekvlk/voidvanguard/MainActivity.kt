@@ -229,15 +229,22 @@ class MainActivity : ComponentActivity() {
                         onlineSnapshot = snap
                         onlineCache.saveCachedSnapshot(snap)
                         onlineStatus = OnlineSyncStatus.ONLINE
-                        // Keep profile best scores in sync if server holds a higher record for this player
+                        // Keep profile best scores & unlocked Campaign sector in sync with server record
                         var syncedProfile = profile
                         for (mode in GameMode.entries) {
                             val mine = snap.entriesFor(mode).firstOrNull { it.playerId == playerId }
-                            if (mine != null && mine.score > syncedProfile.bestScoreFor(mode)) {
-                                syncedProfile = when (mode) {
-                                    GameMode.CLASSIC_1978 -> syncedProfile.copy(classicBestScore = mine.score)
-                                    GameMode.CAMPAIGN -> syncedProfile.copy(campaignBestScore = mine.score)
-                                    GameMode.ENDLESS -> syncedProfile.copy(endlessBestScore = mine.score)
+                            if (mine != null) {
+                                if (mine.score > syncedProfile.bestScoreFor(mode)) {
+                                    syncedProfile = when (mode) {
+                                        GameMode.CLASSIC_1978 -> syncedProfile.copy(classicBestScore = mine.score)
+                                        GameMode.CAMPAIGN -> syncedProfile.copy(campaignBestScore = mine.score)
+                                        GameMode.ENDLESS -> syncedProfile.copy(endlessBestScore = mine.score)
+                                    }
+                                }
+                                if (mode == GameMode.CAMPAIGN && mine.sectorReached > syncedProfile.highestUnlockedSector) {
+                                    syncedProfile = syncedProfile.copy(
+                                        highestUnlockedSector = mine.sectorReached.coerceIn(1, 999)
+                                    )
                                 }
                             }
                         }

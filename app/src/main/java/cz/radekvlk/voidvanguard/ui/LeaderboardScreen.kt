@@ -195,14 +195,10 @@ fun LeaderboardScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Scope switcher (ONLINE TOP | MY LOCAL) + Pilot nickname pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            // Scope switcher (ONLINE TOP | MY LOCAL) + Pilot nickname pill (stacked on narrow portrait)
+            val scopeSwitcher: @Composable (Modifier) -> Unit = { switcherModifier ->
                 Row(
-                    modifier = Modifier
+                    modifier = switcherModifier
                         .clip(RoundedCornerShape(50))
                         .background(Color(0xFF080D14))
                         .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
@@ -211,12 +207,14 @@ fun LeaderboardScreen(
                 ) {
                     for ((onlineOption, label) in listOf(true to "ONLINE TOP", false to "MY LOCAL")) {
                         val active = showOnline == onlineOption
+                        val accent = if (onlineOption) Color(0xFF00F0FF) else Color(0xFF38FF9C)
                         Box(
                             modifier = Modifier
+                                .then(if (foldInfo.isWideScreen) Modifier else Modifier.weight(1f))
                                 .clip(RoundedCornerShape(50))
-                                .background(if (active) Color(0x3300F0FF) else Color.Transparent)
+                                .background(if (active) accent.copy(alpha = 0.20f) else Color.Transparent)
                                 .then(
-                                    if (active) Modifier.border(1.dp, Color(0xFF00F0FF), RoundedCornerShape(50))
+                                    if (active) Modifier.border(1.dp, accent, RoundedCornerShape(50))
                                     else Modifier
                                 )
                                 .clickable { showOnline = onlineOption }
@@ -225,7 +223,7 @@ fun LeaderboardScreen(
                         ) {
                             Text(
                                 text = label,
-                                color = if (active) Color(0xFF9EFAFF) else colors.textMuted,
+                                color = if (active) accent else colors.textMuted,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Monospace,
@@ -235,7 +233,9 @@ fun LeaderboardScreen(
                         }
                     }
                 }
+            }
 
+            val pilotBadge: @Composable () -> Unit = {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
@@ -254,6 +254,27 @@ fun LeaderboardScreen(
                         maxLines = 1,
                         softWrap = false
                     )
+                }
+            }
+
+            if (foldInfo.isWideScreen) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    scopeSwitcher(Modifier)
+                    pilotBadge()
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    scopeSwitcher(Modifier.fillMaxWidth())
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        pilotBadge()
+                    }
                 }
             }
 
@@ -353,13 +374,13 @@ fun LeaderboardScreen(
                         modifier = Modifier.weight(0.28f)
                     )
                     Text(
-                        text = "WAVE",
+                        text = if (selectedMode == GameMode.CLASSIC_1978) "WAVE" else "LEVEL",
                         color = colors.textMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(0.18f)
+                        modifier = Modifier.weight(0.20f)
                     )
                     Text(
                         text = "DIFF",
@@ -368,7 +389,7 @@ fun LeaderboardScreen(
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         textAlign = TextAlign.End,
-                        modifier = Modifier.weight(0.14f)
+                        modifier = Modifier.weight(0.12f)
                     )
                 }
 
@@ -450,11 +471,10 @@ fun LeaderboardScreen(
                                 rank == 1 -> Color(0x99FFD65A)
                                 else -> colors.primary.copy(alpha = 0.18f)
                             }
-                            val waveText = when {
-                                entry.mode == GameMode.CAMPAIGN && entry.sectorReached > 5 -> "L${entry.sectorReached}•W${entry.waveReached}"
-                                entry.victory -> "CLEAR"
-                                entry.mode == GameMode.CAMPAIGN -> "L${entry.sectorReached}•W${entry.waveReached}"
-                                else -> "W${entry.waveReached}"
+                            val waveText = if (entry.mode == GameMode.CLASSIC_1978) {
+                                "W${entry.waveReached}"
+                            } else {
+                                "LVL ${entry.sectorReached}-${entry.waveReached}"
                             }
                             val diffShort = when (entry.difficulty.displayName) {
                                 "EASY" -> "ESY"
@@ -506,11 +526,13 @@ fun LeaderboardScreen(
                                 Text(
                                     text = waveText,
                                     color = if (entry.victory) colors.shield else colors.primary,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(0.18f)
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.weight(0.20f)
                                 )
                                 Text(
                                     text = diffShort,
@@ -519,7 +541,7 @@ fun LeaderboardScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.weight(0.14f)
+                                    modifier = Modifier.weight(0.12f)
                                 )
                             }
                         }

@@ -102,7 +102,7 @@ object LeaderboardLogic {
                 mode = GameMode.CAMPAIGN,
                 difficulty = profile.difficulty,
                 waveReached = 1,
-                sectorReached = profile.highestUnlockedSector.coerceIn(1, 5),
+                sectorReached = profile.highestUnlockedSector.coerceIn(1, 999),
                 timestampMs = nowMs + 1
             )
         }
@@ -143,7 +143,7 @@ object LeaderboardLogic {
                     mode = mode,
                     difficulty = nextProfile.difficulty,
                     waveReached = 1,
-                    sectorReached = if (mode == GameMode.CAMPAIGN) nextProfile.highestUnlockedSector.coerceIn(1, 5) else 1,
+                    sectorReached = if (mode == GameMode.CAMPAIGN) nextProfile.highestUnlockedSector.coerceIn(1, 999) else 1,
                     victory = false,
                     timestampMs = nowMs + mode.ordinal
                 )
@@ -155,6 +155,12 @@ object LeaderboardLogic {
                     GameMode.ENDLESS -> nextProfile.copy(endlessBestScore = localBest)
                 }
             }
+        }
+        val highestCampaignSector = entries.asSequence()
+            .filter { it.mode == GameMode.CAMPAIGN }
+            .maxOfOrNull { it.sectorReached } ?: 1
+        if (highestCampaignSector > nextProfile.highestUnlockedSector) {
+            nextProfile = nextProfile.copy(highestUnlockedSector = highestCampaignSector.coerceIn(1, 999))
         }
         return entries to nextProfile
     }

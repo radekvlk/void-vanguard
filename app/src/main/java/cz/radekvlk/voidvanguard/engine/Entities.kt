@@ -97,8 +97,8 @@ enum class BossLaserState {
 
 enum class BossBeamMode {
     NONE,
-    SWEEP_CENTER,
-    TWIN_LOCK,
+    FLAME_CONE,
+    DIAGONAL_X,
     TRI_OVERDRIVE
 }
 
@@ -142,14 +142,16 @@ data class Boss(
     var spiralAngle: Float = 0f,
     var shieldPulseTimer: Float = 0f,
     var damageSparkTimer: Float = 0f,
-    val beamMode: BossBeamMode = BossBeamMode.SWEEP_CENTER,
+    val beamMode: BossBeamMode = BossBeamMode.NONE,
     val weaponTag: String = "",
     val weaponTier: Int = 0,
     var beamSecondaryOffset: Float = 115f,
     var weaponCycleIndex: Int = 0,
     var carpetBombRemaining: Int = 0,
     var carpetBombTimer: Float = 0f,
-    var carpetBombDir: Float = 1f
+    var carpetBombDir: Float = 1f,
+    var flameEmitTimer: Float = 0f,
+    var activeStanceLabel: String = ""
 ) {
     val hasActiveTurretShield: Boolean get() = turrets.any { it.isAlive }
     val totalHp: Int get() = coreHp + turrets.sumOf { it.hp.coerceAtLeast(0) }
@@ -184,7 +186,10 @@ enum class ProjectileKind {
     BOSS_BOUNCE,
     BOSS_HOMING,
     BOSS_BOMB,
-    BOSS_SPLIT_ORB
+    BOSS_SPLIT_ORB,
+    BOSS_MORTAR,
+    BOSS_FLAME,
+    BOSS_SHARD
 }
 
 data class Projectile(
@@ -205,7 +210,10 @@ data class Projectile(
     var wavePhase: Float = 0f,
     var bouncesRemaining: Int = 0,
     var homingTimer: Float = 0f,
-    var splitTimer: Float = 0f
+    var splitTimer: Float = 0f,
+    var targetX: Float = 0f,
+    var targetY: Float = 0f,
+    var blastRadius: Float = 0f
 )
 
 class Bunker(

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,7 +97,7 @@ fun TitleScreen(
     var leaderboardScopeOnline by remember { mutableStateOf(true) }
     var showPilotDialog by remember { mutableStateOf(false) }
     var selectedSector by remember(profile.highestUnlockedSector) {
-        mutableIntStateOf(profile.highestUnlockedSector.coerceIn(1, 5))
+        mutableIntStateOf(profile.highestUnlockedSector.coerceIn(1, 999))
     }
     var animTick by remember { mutableIntStateOf(0) }
 
@@ -450,17 +451,29 @@ private fun TitleLauncherColumn(
         if (selectedMode == GameMode.CAMPAIGN) {
             Spacer(modifier = Modifier.height(8.dp))
             val sectorDef = WaveDirector.sectorFor(selectedSector)
+            val maxShownSector = maxOf(5, profile.highestUnlockedSector)
+            val sectorScrollState = rememberScrollState()
+            LaunchedEffect(maxShownSector) {
+                if (maxShownSector > 5) {
+                    sectorScrollState.scrollTo(sectorScrollState.maxValue)
+                }
+            }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = if (maxShownSector > 5) {
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(sectorScrollState)
+                } else {
+                    Modifier.fillMaxWidth()
+                },
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                for (sec in 1..5) {
+                for (sec in 1..maxShownSector) {
                     val unlocked = sec <= profile.highestUnlockedSector
                     val selected = sec == selectedSector
                     val shape = RoundedCornerShape(50)
                     Box(
-                        modifier = Modifier
-                            .weight(1f)
+                        modifier = (if (maxShownSector > 5) Modifier.widthIn(min = 52.dp) else Modifier.weight(1f))
                             .clip(shape)
                             .background(
                                 when {
@@ -481,7 +494,7 @@ private fun TitleLauncherColumn(
                                 shape
                             )
                             .clickable(enabled = unlocked) { onSelectSector(sec) }
-                            .padding(vertical = 6.dp),
+                            .padding(horizontal = if (maxShownSector > 5) 10.dp else 0.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -493,14 +506,24 @@ private fun TitleLauncherColumn(
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
             Spacer(modifier = Modifier.height(4.dp))
+            val endlessTier = ((selectedSector - 1) / WaveDirector.sectors.size).coerceAtLeast(0)
+            val tierSuffix = when (endlessTier) {
+                0 -> ""
+                1 -> " MK-II"
+                2 -> " MK-III"
+                3 -> " MK-IV"
+                else -> " MK-${endlessTier + 1}"
+            }
             Text(
-                text = "L${sectorDef.number}: ${sectorDef.name} • Boss: ${sectorDef.bossName}",
+                text = "L$selectedSector: ${sectorDef.name} • Boss: ${sectorDef.bossName}$tierSuffix",
                 color = Color(0xFF8AA2B2),
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace
@@ -704,11 +727,10 @@ private fun TitleLeaderboardCard(
     val tabRows = remember(entries, onlineEntries, activeTab, showOnline, currentPlayerId) {
         if (showOnline) {
             onlineEntries[activeTab].orEmpty().take(6).map { e ->
-                val tag = when {
-                    e.mode == GameMode.CAMPAIGN && e.sectorReached > 5 -> "L${e.sectorReached}W${e.waveReached}"
-                    e.victory -> "CLR"
-                    e.mode == GameMode.CAMPAIGN -> "L${e.sectorReached}W${e.waveReached}"
-                    else -> "W${e.waveReached}"
+                val tag = if (e.mode == GameMode.CLASSIC_1978) {
+                    "W${e.waveReached}"
+                } else {
+                    "LVL ${e.sectorReached}-${e.waveReached}"
                 }
                 TitleScoreRow(
                     pilotName = if (e.playerId == currentPlayerId) "${e.pilotName} (YOU)" else e.pilotName,
@@ -719,11 +741,10 @@ private fun TitleLeaderboardCard(
             }
         } else {
             LeaderboardLogic.entriesForMode(entries, activeTab).take(6).map { e ->
-                val tag = when {
-                    e.mode == GameMode.CAMPAIGN && e.sectorReached > 5 -> "L${e.sectorReached}W${e.waveReached}"
-                    e.victory -> "CLR"
-                    e.mode == GameMode.CAMPAIGN -> "L${e.sectorReached}W${e.waveReached}"
-                    else -> "W${e.waveReached}"
+                val tag = if (e.mode == GameMode.CLASSIC_1978) {
+                    "W${e.waveReached}"
+                } else {
+                    "LVL ${e.sectorReached}-${e.waveReached}"
                 }
                 TitleScoreRow(
                     pilotName = e.pilotName,
@@ -742,7 +763,7 @@ private fun TitleLeaderboardCard(
             .border(1.dp, Color(0x447AA0B8), RoundedCornerShape(18.dp))
             .padding(16.dp)
     ) {
-        // Card Header: ★ HIGH SCORES on left, ONLINE/LOCAL + refresh on right
+        // Card Header Row 1: ★ HIGH SCORES on left, scope badge + refresh on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -755,13 +776,13 @@ private fun TitleLeaderboardCard(
                 Text(
                     text = "★",
                     color = Color(0xFFFFD65A),
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Black
                 )
                 Text(
                     text = "HIGH SCORES",
                     color = Color.White,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 1.sp,
@@ -774,39 +795,24 @@ private fun TitleLeaderboardCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
+                val badgeColor = if (showOnline) Color(0xFF00F0FF) else Color(0xFF38FF9C)
+                Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0x66070D12))
-                        .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
-                        .padding(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        .background(badgeColor.copy(alpha = 0.14f))
+                        .border(1.dp, badgeColor.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    for ((isOnlineOption, label) in listOf(true to "ONLINE", false to "LOCAL")) {
-                        val active = showOnline == isOnlineOption
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (active) Color(0x3300F0FF) else Color.Transparent)
-                                .then(
-                                    if (active) Modifier.border(1.dp, Color(0xFF00F0FF), RoundedCornerShape(50))
-                                    else Modifier
-                                )
-                                .clickable { onToggleScope(isOnlineOption) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (active) Color(0xFF9EFAFF) else Color(0xFF8AA2B2),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                    Text(
+                        text = if (showOnline) "GLOBAL" else "DEVICE",
+                        color = badgeColor,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
 
                 if (showOnline) {
@@ -816,7 +822,7 @@ private fun TitleLeaderboardCard(
                             .background(Color(0x66070D12))
                             .border(1.dp, Color(0x4400F0FF), RoundedCornerShape(50))
                             .clickable(onClick = onRefreshOnline)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -827,6 +833,47 @@ private fun TitleLeaderboardCard(
                             fontFamily = FontFamily.Monospace
                         )
                     }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Card Header Row 2: Full-width Portrait-Safe ONLINE | LOCAL Toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x66070D12))
+                .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            for ((isOnlineOption, label) in listOf(true to "ONLINE", false to "LOCAL")) {
+                val active = showOnline == isOnlineOption
+                val pillAccent = if (isOnlineOption) Color(0xFF00F0FF) else Color(0xFF38FF9C)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (active) pillAccent.copy(alpha = 0.20f) else Color.Transparent)
+                        .then(
+                            if (active) Modifier.border(1.dp, pillAccent, RoundedCornerShape(50))
+                            else Modifier
+                        )
+                        .clickable { onToggleScope(isOnlineOption) }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (active) pillAccent else Color(0xFF8AA2B2),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }

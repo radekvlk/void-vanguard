@@ -313,13 +313,25 @@ object WaveDirector {
 
         val width = if (sector.bossArchetype == BossArchetype.OMEGA_INVADER) 316f else 264f
         val height = if (sector.bossArchetype == BossArchetype.OMEGA_INVADER) 104f else 92f
-        val (beamMode, weaponTag) = when (sector.bossArchetype) {
-            BossArchetype.CYBER_KRAKEN -> BossBeamMode.NONE to "WAVE LASH • BIO-MINES"
-            BossArchetype.IRON_SCORPION -> BossBeamMode.SWEEP_CENTER to "RICOCHET • STINGER BEAM"
-            BossArchetype.HYDRA_CARRIER -> BossBeamMode.NONE to "SEEKERS • CARPET BOMBS"
-            BossArchetype.QUANTUM_PHANTOM -> BossBeamMode.TWIN_LOCK to "PRISMS • TWIN BEAMS"
-            BossArchetype.OMEGA_INVADER -> BossBeamMode.TRI_OVERDRIVE to "SOVEREIGN MULTI-ARSENAL"
+        val (beamMode, baseWeaponTag) = when (sector.bossArchetype) {
+            BossArchetype.CYBER_KRAKEN -> BossBeamMode.NONE to "LIGHTNING WHIPS • DEPTH MINES"
+            BossArchetype.IRON_SCORPION -> BossBeamMode.FLAME_CONE to "SAWBLADES • MORTARS • FLAME"
+            BossArchetype.HYDRA_CARRIER -> BossBeamMode.NONE to "CRUISE MISSILES • CARPET BOMBS"
+            BossArchetype.QUANTUM_PHANTOM -> BossBeamMode.DIAGONAL_X to "CRYSTAL SPEARS • X-BLADES"
+            BossArchetype.OMEGA_INVADER -> BossBeamMode.TRI_OVERDRIVE to "MULTI-STANCE • MEGA-LASER"
         }
+        val tierBonusTag = if (endlessCycle > 0) {
+            when (sector.bossArchetype) {
+                BossArchetype.CYBER_KRAKEN -> " + SAWBLADES"
+                BossArchetype.IRON_SCORPION -> " + MINES"
+                BossArchetype.HYDRA_CARRIER -> " + SPEARS"
+                BossArchetype.QUANTUM_PHANTOM -> " + MISSILES"
+                BossArchetype.OMEGA_INVADER -> ""
+            }
+        } else {
+            ""
+        }
+        val weaponTag = baseWeaponTag + tierBonusTag
         val tierSuffix = when (endlessCycle) {
             0 -> ""
             1 -> " MK-II"
