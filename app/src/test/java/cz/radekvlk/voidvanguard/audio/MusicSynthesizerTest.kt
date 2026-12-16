@@ -52,6 +52,15 @@ class MusicSynthesizerTest {
         )
     }
 
+    private fun computeRms(pcm: ShortArray): Double {
+        var sumSq = 0.0
+        for (s in pcm) {
+            val n = s.toDouble() / Short.MAX_VALUE
+            sumSq += n * n
+        }
+        return sqrt(sumSq / pcm.size.coerceAtLeast(1))
+    }
+
     @Test
     fun `menu ambient track synthesizes clean seamless 20s stereo loop`() {
         val pcm = MusicSynthesizer.synthMenuAmbientTrack()
@@ -59,8 +68,15 @@ class MusicSynthesizerTest {
     }
 
     @Test
-    fun `action theme track synthesizes clean seamless 32s stereo loop`() {
-        val pcm = MusicSynthesizer.synthActionThemeTrack()
-        assertValidStereoLoop("ACTION_THEME", pcm, 1_024_000)
+    fun `action theme track synthesizes energetic seamless 25_6s stereo combat loop`() {
+        val menu = MusicSynthesizer.synthMenuAmbientTrack()
+        val action = MusicSynthesizer.synthActionThemeTrack()
+        assertValidStereoLoop("ACTION_THEME", action, 819_200)
+        val menuRms = computeRms(menu)
+        val actionRms = computeRms(action)
+        assertTrue(
+            "ACTION_THEME RMS ($actionRms) must exceed MENU_AMBIENT RMS ($menuRms) for clear combat energy contrast",
+            actionRms > menuRms
+        )
     }
 }

@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 enum class MusicTrack(val fileName: String, val baseVolume: Float) {
     MENU_AMBIENT("menu_ambient.pcm", 0.42f),
-    ACTION_THEME("action_theme.pcm", 0.34f)
+    ACTION_THEME("action_theme.pcm", 0.38f)
 }
 
 /**
@@ -20,8 +20,10 @@ enum class MusicTrack(val fileName: String, val baseVolume: Float) {
  */
 class BackgroundMusicPlayer(context: Context) {
 
-    private val cacheDir = File(context.cacheDir, "void_bgm_v1").apply { mkdirs() }
+    private val legacyCacheDir = File(context.cacheDir, "void_bgm_v1")
+    private val cacheDir = File(context.cacheDir, "void_bgm_v2").apply { mkdirs() }
     private val lock = Object()
+    private val fileLock = Any()
     private val released = AtomicBoolean(false)
 
     @Volatile
@@ -52,6 +54,18 @@ class BackgroundMusicPlayer(context: Context) {
         workerThread = Thread(::runLoop, "VoidMusic").apply {
             isDaemon = true
             priority = Thread.MIN_PRIORITY + 1
+            start()
+        }
+        Thread({
+            runCatching {
+                if (legacyCacheDir.exists()) legacyCacheDir.deleteRecursively()
+                if (!released.get()) {
+                    loadOrSynthesizeTrack(MusicTrack.ACTION_THEME)
+                }
+            }
+        }, "VoidMusicPrewarm").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
             start()
         }
     }
@@ -224,20 +238,22 @@ class BackgroundMusicPlayer(context: Context) {
     }
 
     private fun loadOrSynthesizeTrack(track: MusicTrack): ShortArray {
-        val file = File(cacheDir, track.fileName)
-        if (file.exists() && file.length() > 0 && file.length() % 2L == 0L) {
-            val cached = runCatching { readPcm(file) }.getOrNull()
-            if (cached != null && cached.isNotEmpty()) {
-                return cached
+        synchronized(fileLock) {
+            val file = File(cacheDir, track.fileName)
+            if (file.exists() && file.length() > 0 && file.length() % 2L == 0L) {
+                val cached = runCatching { readPcm(file) }.getOrNull()
+                if (cached != null && cached.isNotEmpty()) {
+                    return cached
+                }
             }
-        }
 
-        val generated = when (track) {
-            MusicTrack.MENU_AMBIENT -> MusicSynthesizer.synthMenuAmbientTrack()
-            MusicTrack.ACTION_THEME -> MusicSynthesizer.synthActionThemeTrack()
+            val generated = when (track) {
+                MusicTrack.MENU_AMBIENT -> MusicSynthesizer.synthMenuAmbientTrack()
+                MusicTrack.ACTION_THEME -> MusicSynthesizer.synthActionThemeTrack()
+            }
+            runCatching { writePcm(file, generated) }
+            return generated
         }
-        runCatching { writePcm(file, generated) }
-        return generated
     }
 
     private fun writePcm(file: File, samples: ShortArray) {
