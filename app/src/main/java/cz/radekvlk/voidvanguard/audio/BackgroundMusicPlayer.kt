@@ -22,9 +22,10 @@ class BackgroundMusicPlayer(context: Context) {
 
     private val legacyCacheDirs = listOf(
         File(context.cacheDir, "void_bgm_v1"),
-        File(context.cacheDir, "void_bgm_v2")
+        File(context.cacheDir, "void_bgm_v2"),
+        File(context.cacheDir, "void_bgm_v3")
     )
-    private val cacheDir = File(context.cacheDir, "void_bgm_v3").apply { mkdirs() }
+    private val cacheDir = File(context.cacheDir, "void_bgm_v4").apply { mkdirs() }
     private val lock = Object()
     private val fileLock = Any()
     private val released = AtomicBoolean(false)

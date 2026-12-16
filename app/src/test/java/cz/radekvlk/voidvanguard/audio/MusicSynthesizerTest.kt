@@ -68,10 +68,10 @@ class MusicSynthesizerTest {
     }
 
     @Test
-    fun `action theme track synthesizes energetic seamless 28_8s stereo combat loop`() {
+    fun `action theme track synthesizes approved groovy cyber techno 28_2s stereo loop`() {
         val menu = MusicSynthesizer.synthMenuAmbientTrack()
         val action = MusicSynthesizer.synthActionThemeTrack()
-        assertValidStereoLoop("ACTION_THEME", action, 921_600)
+        assertValidStereoLoop("ACTION_THEME", action, 903_424)
         val menuRms = computeRms(menu)
         val actionRms = computeRms(action)
         assertTrue(
