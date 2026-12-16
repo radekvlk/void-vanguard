@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var hapticController: HapticController
     private lateinit var freezeWatchdog: FreezeWatchdog
     private val gameEngine = GameEngine()
+    private var persistOnBackground: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,15 +84,23 @@ class MainActivity : ComponentActivity() {
         hapticController = HapticController(this)
         freezeWatchdog = FreezeWatchdog(this)
 
-        val initialProfile = profileRepo.load()
+        val loadedProfile = profileRepo.load()
         val loadedEntries = leaderboardRepo.loadAll()
-        val initialLeaderboard = LeaderboardLogic.migrateLegacyBestScores(
+        val migratedEntries = LeaderboardLogic.migrateLegacyBestScores(
             existing = loadedEntries,
-            profile = initialProfile,
+            profile = loadedProfile,
             nowMs = System.currentTimeMillis()
         )
-        if (initialLeaderboard !== loadedEntries && initialLeaderboard.isNotEmpty()) {
+        val (initialLeaderboard, initialProfile) = LeaderboardLogic.reconcileLocalWithProfile(
+            existing = migratedEntries,
+            profile = loadedProfile,
+            nowMs = System.currentTimeMillis()
+        )
+        if (initialLeaderboard != loadedEntries && initialLeaderboard.isNotEmpty()) {
             leaderboardRepo.saveAll(initialLeaderboard)
+        }
+        if (initialProfile != loadedProfile) {
+            profileRepo.save(initialProfile)
         }
 
         audioEngine.enabled = initialProfile.sfxEnabled
@@ -109,8 +118,12 @@ class MainActivity : ComponentActivity() {
             var screen by remember { mutableStateOf(AppScreen.TITLE) }
             var leaderboardInitialMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
             var hasSavedHighScore by remember { mutableStateOf(false) }
-            var hasRecordedRunOutcome by remember { mutableStateOf(false) }
             var savedHighScoreId by remember { mutableStateOf<Long?>(null) }
+            var currentRunEntryId by remember { mutableStateOf(0L) }
+            var lastSavedRunScore by remember { mutableIntStateOf(0) }
+            var lastSavedPilotName by remember { mutableStateOf<String?>(null) }
+            var bankedRunStarCores by remember { mutableIntStateOf(0) }
+            var topRecordAtRunStart by remember { mutableIntStateOf(0) }
             var showSettings by remember { mutableStateOf(false) }
             var showUpdateDialog by remember { mutableStateOf(false) }
             var gamePhase by remember { mutableStateOf(GamePhase.TITLE) }
@@ -146,7 +159,7 @@ class MainActivity : ComponentActivity() {
 
             val updateProfile: (cz.radekvlk.voidvanguard.model.PlayerProfile) -> Unit = { updated ->
                 profile = updated
-                profileRepo.save(updated)
+                profileRepo.save(updated, commitSync = false)
                 audioEngine.enabled = updated.sfxEnabled
                 audioEngine.musicActive = updated.musicEnabled
                 musicPlayer.enabled = updated.musicEnabled
@@ -180,16 +193,55 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         val fetched = onlineClient.fetchAllScores()
-                        if (fetched.isSuccess) {
-                            fetched
+                        val serverSnap = if (fetched.isSuccess) {
+                            fetched.getOrNull()
                         } else {
-                            latestSnap?.let { Result.success(it) } ?: fetched
+                            latestSnap
+                        }
+                        if (serverSnap != null) {
+                            var currentSnap: OnlineLeaderboardSnapshot = serverSnap
+                            val higherLocals = OnlineLeaderboardProtocol.findHigherLocalEntriesToSync(
+                                localEntries = leaderboardEntries,
+                                serverSnapshot = currentSnap,
+                                playerId = playerId,
+                                pilotName = profile.lastPilotName
+                            )
+                            for (localEntry in higherLocals) {
+                                val syncRes = onlineClient.submitScore(playerId, localEntry)
+                                if (syncRes.isSuccess) {
+                                    currentSnap = syncRes.getOrNull()?.snapshot ?: currentSnap
+                                }
+                            }
+                            val remainingPending = onlineCache.loadPendingSubmissions()
+                            val mergedSnap = OnlineLeaderboardProtocol.applyPendingOptimistic(
+                                snapshot = currentSnap,
+                                playerId = playerId,
+                                pending = remainingPending
+                            )
+                            Result.success(mergedSnap)
+                        } else {
+                            fetched
                         }
                     }
                     result.onSuccess { snap ->
                         onlineSnapshot = snap
                         onlineCache.saveCachedSnapshot(snap)
                         onlineStatus = OnlineSyncStatus.ONLINE
+                        // Keep profile best scores in sync if server holds a higher record for this player
+                        var syncedProfile = profile
+                        for (mode in GameMode.entries) {
+                            val mine = snap.entriesFor(mode).firstOrNull { it.playerId == playerId }
+                            if (mine != null && mine.score > syncedProfile.bestScoreFor(mode)) {
+                                syncedProfile = when (mode) {
+                                    GameMode.CLASSIC_1978 -> syncedProfile.copy(classicBestScore = mine.score)
+                                    GameMode.CAMPAIGN -> syncedProfile.copy(campaignBestScore = mine.score)
+                                    GameMode.ENDLESS -> syncedProfile.copy(endlessBestScore = mine.score)
+                                }
+                            }
+                        }
+                        if (syncedProfile != profile) {
+                            updateProfile(syncedProfile)
+                        }
                     }.onFailure {
                         onlineStatus = OnlineSyncStatus.OFFLINE
                     }
@@ -200,15 +252,15 @@ class MainActivity : ComponentActivity() {
                 refreshOnlineLeaderboard()
             }
 
+            LaunchedEffect(screen) {
+                if (screen == AppScreen.TITLE &&
+                    (onlineCache.loadPendingSubmissions().isNotEmpty() || onlineStatus != OnlineSyncStatus.ONLINE)
+                ) {
+                    refreshOnlineLeaderboard()
+                }
+            }
+
             val submitEntryOnline: (HighScoreEntry) -> Unit = { entry ->
-                onlineCache.enqueuePendingSubmission(entry)
-                val optimisticSnapshot = OnlineLeaderboardProtocol.mergeOptimisticEntry(
-                    snapshot = onlineSnapshot,
-                    playerId = playerId,
-                    entry = entry
-                )
-                onlineSnapshot = optimisticSnapshot
-                onlineCache.saveCachedSnapshot(optimisticSnapshot)
                 coroutineScope.launch {
                     onlineStatus = OnlineSyncStatus.SYNCING
                     val res = withContext(Dispatchers.IO) {
@@ -216,8 +268,14 @@ class MainActivity : ComponentActivity() {
                     }
                     res.onSuccess { submitResult ->
                         onlineCache.removePendingSubmission(entry.mode, entry.score)
-                        onlineSnapshot = submitResult.snapshot
-                        onlineCache.saveCachedSnapshot(submitResult.snapshot)
+                        val remainingPending = onlineCache.loadPendingSubmissions()
+                        val merged = OnlineLeaderboardProtocol.applyPendingOptimistic(
+                            snapshot = submitResult.snapshot,
+                            playerId = playerId,
+                            pending = remainingPending
+                        )
+                        onlineSnapshot = merged
+                        onlineCache.saveCachedSnapshot(merged)
                         lastOnlineRank = submitResult.rank
                         onlineStatus = OnlineSyncStatus.ONLINE
                     }.onFailure {
@@ -262,8 +320,12 @@ class MainActivity : ComponentActivity() {
                 lastMode = mode
                 lastStartSector = sector
                 hasSavedHighScore = false
-                hasRecordedRunOutcome = false
                 savedHighScoreId = null
+                currentRunEntryId = System.currentTimeMillis()
+                lastSavedRunScore = 0
+                lastSavedPilotName = null
+                bankedRunStarCores = 0
+                topRecordAtRunStart = LeaderboardLogic.entriesForMode(leaderboardEntries, mode).firstOrNull()?.score ?: 0
                 lastOnlineRank = null
                 audioEngine.stopUfoLoop()
                 gameEngine.startRun(mode, sector, profile)
@@ -271,50 +333,99 @@ class MainActivity : ComponentActivity() {
                 screen = AppScreen.PLAYING
             }
 
-            val saveHighScoreForCurrentRun: (String) -> Unit = { rawName ->
-                if (!hasSavedHighScore && gameEngine.score > 0) {
-                    val sanitized = LeaderboardLogic.sanitizePilotName(rawName)
-                    val now = System.currentTimeMillis()
-                    val entry = HighScoreEntry(
-                        id = now,
-                        pilotName = sanitized,
-                        score = gameEngine.score,
-                        mode = gameEngine.mode,
-                        difficulty = profile.difficulty,
-                        waveReached = if (gameEngine.mode == GameMode.CLASSIC_1978) gameEngine.totalWave else gameEngine.waveInSector,
-                        sectorReached = gameEngine.sector,
-                        victory = gameEngine.phase == GamePhase.VICTORY || gameEngine.hasClearedCampaign,
-                        timestampMs = now
+            val persistCurrentRun: (String?, Boolean, Boolean) -> Unit = { pilotNameOverride, syncOnline, commitSync ->
+                val score = gameEngine.score
+                val mode = gameEngine.mode
+                val unbankedCores = (gameEngine.runStarCores - bankedRunStarCores).coerceAtLeast(0)
+                if (score > 0 || unbankedCores > 0) {
+                    val sanitized = LeaderboardLogic.sanitizePilotName(pilotNameOverride ?: profile.lastPilotName)
+                    val victory = gameEngine.phase == GamePhase.VICTORY || gameEngine.hasClearedCampaign
+                    var nextProfile = ProfileMutations.recordRunOutcome(
+                        profile = profile,
+                        mode = mode,
+                        score = score,
+                        earnedCores = unbankedCores,
+                        reachedSector = gameEngine.sector,
+                        victory = victory
                     )
-                    if (LeaderboardLogic.qualifies(leaderboardEntries, gameEngine.mode, gameEngine.score)) {
-                        val updatedList = LeaderboardLogic.insertEntry(leaderboardEntries, entry)
-                        leaderboardEntries = updatedList
-                        leaderboardRepo.saveAll(updatedList)
-                        savedHighScoreId = entry.id
+                    if (pilotNameOverride != null &&
+                        (nextProfile.lastPilotName != sanitized || !nextProfile.hasCustomPilotName)
+                    ) {
+                        nextProfile = nextProfile.copy(lastPilotName = sanitized, hasCustomPilotName = true)
                     }
-                    hasSavedHighScore = true
-                    if (profile.lastPilotName != sanitized || !profile.hasCustomPilotName) {
-                        updateProfile(profile.copy(lastPilotName = sanitized, hasCustomPilotName = true))
+                    if (nextProfile != profile) {
+                        profile = nextProfile
+                        profileRepo.save(nextProfile, commitSync = commitSync)
+                        audioEngine.enabled = nextProfile.sfxEnabled
+                        audioEngine.musicActive = nextProfile.musicEnabled
+                        musicPlayer.enabled = nextProfile.musicEnabled
+                        hapticController.enabled = nextProfile.hapticsEnabled
+                        gameEngine.updateProfile(nextProfile)
                     }
-                    submitEntryOnline(entry)
+                    bankedRunStarCores += unbankedCores
+
+                    if (score > 0) {
+                        if (currentRunEntryId == 0L) {
+                            currentRunEntryId = System.currentTimeMillis()
+                        }
+                        val needsEntryWrite = (score > lastSavedRunScore) ||
+                            (sanitized != lastSavedPilotName) ||
+                            !hasSavedHighScore
+                        if (needsEntryWrite) {
+                            val now = System.currentTimeMillis()
+                            val entry = HighScoreEntry(
+                                id = currentRunEntryId,
+                                pilotName = sanitized,
+                                score = score,
+                                mode = mode,
+                                difficulty = profile.difficulty,
+                                waveReached = if (mode == GameMode.CLASSIC_1978) gameEngine.totalWave else gameEngine.waveInSector,
+                                sectorReached = gameEngine.sector,
+                                victory = victory,
+                                timestampMs = now
+                            )
+                            val alreadyInLocal = leaderboardEntries.any { it.id == currentRunEntryId }
+                            if (alreadyInLocal || LeaderboardLogic.qualifies(leaderboardEntries, mode, score)) {
+                                val updatedList = LeaderboardLogic.insertEntry(leaderboardEntries, entry)
+                                leaderboardEntries = updatedList
+                                leaderboardRepo.saveAll(updatedList, commitSync = commitSync)
+                                savedHighScoreId = currentRunEntryId
+                            }
+                            lastSavedRunScore = score
+                            lastSavedPilotName = sanitized
+                            hasSavedHighScore = true
+                            onlineCache.enqueuePendingSubmission(entry, commitSync = commitSync)
+                            val optimisticSnapshot = OnlineLeaderboardProtocol.mergeOptimisticEntry(
+                                snapshot = onlineSnapshot,
+                                playerId = playerId,
+                                entry = entry
+                            )
+                            onlineSnapshot = optimisticSnapshot
+                            onlineCache.saveCachedSnapshot(optimisticSnapshot, commitSync = commitSync)
+                            if (syncOnline) {
+                                submitEntryOnline(entry)
+                            }
+                        }
+                    }
                 }
             }
 
+            val saveHighScoreForCurrentRun: (String) -> Unit = { rawName ->
+                persistCurrentRun(rawName, true, false)
+            }
+
             val persistCurrentRunIfNeeded: () -> Unit = {
-                if (!hasSavedHighScore && gameEngine.score > 0) {
-                    saveHighScoreForCurrentRun(profile.lastPilotName)
+                persistCurrentRun(null, true, false)
+            }
+
+            DisposableEffect(screen) {
+                persistOnBackground = if (screen == AppScreen.PLAYING) {
+                    { persistCurrentRun(null, true, true) }
+                } else {
+                    null
                 }
-                if (!hasRecordedRunOutcome && (gameEngine.runStarCores > 0 || gameEngine.score > 0)) {
-                    val nextProfile = ProfileMutations.recordRunOutcome(
-                        profile = profile,
-                        mode = gameEngine.mode,
-                        score = gameEngine.score,
-                        earnedCores = gameEngine.runStarCores,
-                        reachedSector = gameEngine.sector,
-                        victory = gameEngine.phase == GamePhase.VICTORY || gameEngine.hasClearedCampaign
-                    )
-                    updateProfile(nextProfile)
-                    hasRecordedRunOutcome = true
+                onDispose {
+                    persistOnBackground = null
                 }
             }
 
@@ -409,24 +520,18 @@ class MainActivity : ComponentActivity() {
                             onOpenDiagnostics = {
                                 freezeReportToShow = FreezeWatchdog.buildCombinedDiagnosticReport(this@MainActivity) to false
                             },
-                            onPhaseChanged = { phase -> gamePhase = phase },
+                            onPhaseChanged = { phase ->
+                                gamePhase = phase
+                                if (phase == GamePhase.SECTOR_CLEAR || phase == GamePhase.PAUSED) {
+                                    persistCurrentRunIfNeeded()
+                                }
+                            },
                             onUpdateProfile = updateProfile,
                             onRunEnded = { hud ->
-                                if (LeaderboardLogic.isNewTopRecord(leaderboardEntries, hud.mode, hud.score)) {
+                                if (hud.score > topRecordAtRunStart && hud.score > 0) {
                                     audioEngine.playNewRecordFanfare()
                                 }
-                                if (!hasRecordedRunOutcome) {
-                                    val nextProfile = ProfileMutations.recordRunOutcome(
-                                        profile = profile,
-                                        mode = hud.mode,
-                                        score = hud.score,
-                                        earnedCores = hud.runStarCores,
-                                        reachedSector = hud.sector,
-                                        victory = hud.phase == GamePhase.VICTORY || gameEngine.hasClearedCampaign
-                                    )
-                                    updateProfile(nextProfile)
-                                    hasRecordedRunOutcome = true
-                                }
+                                persistCurrentRunIfNeeded()
                             },
                             onSaveHighScore = saveHighScoreForCurrentRun,
                             onOpenLeaderboard = {
@@ -435,9 +540,8 @@ class MainActivity : ComponentActivity() {
                                 screen = AppScreen.LEADERBOARD
                             },
                             onContinueEndless = {
-                                hasSavedHighScore = false
-                                hasRecordedRunOutcome = false
-                                savedHighScoreId = null
+                                persistCurrentRunIfNeeded()
+                                bankedRunStarCores = 0
                                 lastOnlineRank = null
                             },
                             onRestartRun = {
@@ -519,6 +623,7 @@ class MainActivity : ComponentActivity() {
         if (gameEngine.phase == GamePhase.PLAYING) {
             gameEngine.setPaused(true)
         }
+        persistOnBackground?.invoke()
     }
 
     override fun onDestroy() {

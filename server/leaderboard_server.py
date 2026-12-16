@@ -258,13 +258,13 @@ class LeaderboardHandler(BaseHTTPRequestHandler):
         victory = bool(data.get("victory", False))
         timestamp_ms = data.get("timestampMs")
 
-        if not isinstance(score, int) or isinstance(score, bool) or not (1 <= score <= 5_000_000):
+        if not isinstance(score, int) or isinstance(score, bool) or not (1 <= score <= 50_000_000):
             self.send_json(400, {"ok": False, "error": "Invalid score"})
             return
         if not isinstance(wave_reached, int) or isinstance(wave_reached, bool) or not (1 <= wave_reached <= 999):
             self.send_json(400, {"ok": False, "error": "Invalid waveReached"})
             return
-        if not isinstance(sector_reached, int) or isinstance(sector_reached, bool) or not (1 <= sector_reached <= 5):
+        if not isinstance(sector_reached, int) or isinstance(sector_reached, bool) or not (1 <= sector_reached <= 999):
             self.send_json(400, {"ok": False, "error": "Invalid sectorReached"})
             return
 

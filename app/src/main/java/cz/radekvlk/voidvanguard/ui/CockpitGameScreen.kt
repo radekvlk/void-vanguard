@@ -716,6 +716,17 @@ private fun FloatingArcadeTopHud(
                         fontFamily = FontFamily.Monospace
                     )
                 }
+                if (hud.bossWeaponSummary.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = hud.bossWeaponSummary,
+                        color = Color(0xFFB4C8D8),
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.8.sp
+                    )
+                }
                 Spacer(modifier = Modifier.height(3.dp))
                 Box(
                     modifier = Modifier

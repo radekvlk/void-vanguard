@@ -313,10 +313,24 @@ object WaveDirector {
 
         val width = if (sector.bossArchetype == BossArchetype.OMEGA_INVADER) 316f else 264f
         val height = if (sector.bossArchetype == BossArchetype.OMEGA_INVADER) 104f else 92f
+        val (beamMode, weaponTag) = when (sector.bossArchetype) {
+            BossArchetype.CYBER_KRAKEN -> BossBeamMode.NONE to "WAVE LASH • BIO-MINES"
+            BossArchetype.IRON_SCORPION -> BossBeamMode.SWEEP_CENTER to "RICOCHET • STINGER BEAM"
+            BossArchetype.HYDRA_CARRIER -> BossBeamMode.NONE to "SEEKERS • CARPET BOMBS"
+            BossArchetype.QUANTUM_PHANTOM -> BossBeamMode.TWIN_LOCK to "PRISMS • TWIN BEAMS"
+            BossArchetype.OMEGA_INVADER -> BossBeamMode.TRI_OVERDRIVE to "SOVEREIGN MULTI-ARSENAL"
+        }
+        val tierSuffix = when (endlessCycle) {
+            0 -> ""
+            1 -> " MK-II"
+            2 -> " MK-III"
+            3 -> " MK-IV"
+            else -> " MK-${endlessCycle + 1}"
+        }
 
         return Boss(
             sector = sector.number,
-            name = sector.bossName,
+            name = sector.bossName + tierSuffix,
             archetype = sector.bossArchetype,
             y = 48f,
             baseY = 156f,
@@ -327,7 +341,10 @@ object WaveDirector {
             coreHp = coreHp,
             maxCoreHp = coreHp,
             turrets = turrets,
-            specialTimer = 2.6f
+            specialTimer = 2.6f,
+            beamMode = beamMode,
+            weaponTag = weaponTag,
+            weaponTier = endlessCycle
         )
     }
 }

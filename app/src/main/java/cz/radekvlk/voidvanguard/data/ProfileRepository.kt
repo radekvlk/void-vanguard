@@ -93,7 +93,11 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
     }
 
     override fun save(profile: PlayerProfile) {
-        prefs.edit()
+        save(profile, commitSync = false)
+    }
+
+    fun save(profile: PlayerProfile, commitSync: Boolean) {
+        val editor = prefs.edit()
             .putInt(KEY_STAR_CORES, profile.starCores)
             .putInt(KEY_CLASSIC_BEST, profile.classicBestScore)
             .putInt(KEY_CAMPAIGN_BEST, profile.campaignBestScore)
@@ -120,7 +124,11 @@ class SharedPreferencesProfileRepository(context: Context) : ProfileStore {
             .putBoolean(KEY_SFX, profile.sfxEnabled)
             .putBoolean(KEY_MUSIC, profile.musicEnabled)
             .putBoolean(KEY_SCREEN_SHAKE, profile.screenShakeEnabled)
-            .apply()
+        if (commitSync) {
+            editor.commit()
+        } else {
+            editor.apply()
+        }
     }
 
     companion object {

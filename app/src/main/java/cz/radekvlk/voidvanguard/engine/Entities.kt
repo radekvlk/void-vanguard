@@ -95,6 +95,13 @@ enum class BossLaserState {
     FIRING
 }
 
+enum class BossBeamMode {
+    NONE,
+    SWEEP_CENTER,
+    TWIN_LOCK,
+    TRI_OVERDRIVE
+}
+
 enum class BossArchetype {
     CYBER_KRAKEN,
     IRON_SCORPION,
@@ -134,7 +141,15 @@ data class Boss(
     var attackTelegraphTimer: Float = 0f,
     var spiralAngle: Float = 0f,
     var shieldPulseTimer: Float = 0f,
-    var damageSparkTimer: Float = 0f
+    var damageSparkTimer: Float = 0f,
+    val beamMode: BossBeamMode = BossBeamMode.SWEEP_CENTER,
+    val weaponTag: String = "",
+    val weaponTier: Int = 0,
+    var beamSecondaryOffset: Float = 115f,
+    var weaponCycleIndex: Int = 0,
+    var carpetBombRemaining: Int = 0,
+    var carpetBombTimer: Float = 0f,
+    var carpetBombDir: Float = 1f
 ) {
     val hasActiveTurretShield: Boolean get() = turrets.any { it.isAlive }
     val totalHp: Int get() = coreHp + turrets.sumOf { it.hp.coerceAtLeast(0) }
@@ -163,7 +178,13 @@ enum class ProjectileKind {
     ENEMY_SQUIGGLY,
     ENEMY_PLUNGER,
     ENEMY_ROLLING,
-    BOSS_ORB
+    BOSS_ORB,
+    BOSS_WAVE_BOLT,
+    BOSS_MINE,
+    BOSS_BOUNCE,
+    BOSS_HOMING,
+    BOSS_BOMB,
+    BOSS_SPLIT_ORB
 }
 
 data class Projectile(
@@ -177,7 +198,14 @@ data class Projectile(
     val radius: Float = 5f,
     var pierceRemaining: Int = 1,
     var life: Float = 4f,
-    val hitEnemyIds: MutableSet<Int> = mutableSetOf()
+    val hitEnemyIds: MutableSet<Int> = mutableSetOf(),
+    var age: Float = 0f,
+    var waveAmp: Float = 0f,
+    var waveFreq: Float = 0f,
+    var wavePhase: Float = 0f,
+    var bouncesRemaining: Int = 0,
+    var homingTimer: Float = 0f,
+    var splitTimer: Float = 0f
 )
 
 class Bunker(

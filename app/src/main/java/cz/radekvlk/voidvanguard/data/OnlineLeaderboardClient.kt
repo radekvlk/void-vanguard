@@ -185,6 +185,47 @@ object OnlineLeaderboardProtocol {
         return snapshot.copy(entriesByMode = updatedByMode)
     }
 
+    /**
+     * Folds any unsynced [pending] entries onto [snapshot] so stale server fetches never hide
+     * higher local runs waiting to upload.
+     */
+    fun applyPendingOptimistic(
+        snapshot: OnlineLeaderboardSnapshot,
+        playerId: String,
+        pending: List<HighScoreEntry>
+    ): OnlineLeaderboardSnapshot {
+        var acc = snapshot
+        for (entry in pending) {
+            acc = mergeOptimisticEntry(acc, playerId, entry)
+        }
+        return acc
+    }
+
+    /**
+     * Returns local top entries per mode that beat the player's current record in [serverSnapshot].
+     */
+    fun findHigherLocalEntriesToSync(
+        localEntries: List<HighScoreEntry>,
+        serverSnapshot: OnlineLeaderboardSnapshot,
+        playerId: String,
+        pilotName: String
+    ): List<HighScoreEntry> {
+        val cleanId = sanitizePlayerId(playerId)
+        val cleanName = LeaderboardLogic.sanitizePilotName(pilotName)
+        val toSync = mutableListOf<HighScoreEntry>()
+        for (mode in GameMode.entries) {
+            val bestLocal = LeaderboardLogic.entriesForMode(localEntries, mode).firstOrNull() ?: continue
+            val existingOnline = serverSnapshot.entriesFor(mode).firstOrNull { it.playerId == cleanId }
+            if (existingOnline == null ||
+                bestLocal.score > existingOnline.score ||
+                (bestLocal.score == existingOnline.score && bestLocal.waveReached > existingOnline.waveReached)
+            ) {
+                toSync += bestLocal.copy(pilotName = cleanName)
+            }
+        }
+        return toSync
+    }
+
     fun serializeCache(snapshot: OnlineLeaderboardSnapshot): String {
         return buildString {
             append("fetched|").append(snapshot.fetchedAtMs).append('\n')
@@ -387,10 +428,14 @@ class SharedPreferencesOnlineLeaderboardCache(context: Context) {
         return OnlineLeaderboardProtocol.deserializeCache(raw)
     }
 
-    fun saveCachedSnapshot(snapshot: OnlineLeaderboardSnapshot) {
-        prefs.edit()
+    fun saveCachedSnapshot(snapshot: OnlineLeaderboardSnapshot, commitSync: Boolean = false) {
+        val editor = prefs.edit()
             .putString(KEY_CACHED_SNAPSHOT, OnlineLeaderboardProtocol.serializeCache(snapshot))
-            .apply()
+        if (commitSync) {
+            editor.commit()
+        } else {
+            editor.apply()
+        }
     }
 
     fun loadPendingSubmissions(): List<HighScoreEntry> {
@@ -398,16 +443,20 @@ class SharedPreferencesOnlineLeaderboardCache(context: Context) {
         return LeaderboardLogic.deserialize(raw)
     }
 
-    fun enqueuePendingSubmission(entry: HighScoreEntry) {
+    fun enqueuePendingSubmission(entry: HighScoreEntry, commitSync: Boolean = false) {
         val current = loadPendingSubmissions().filterNot { it.mode == entry.mode && it.score <= entry.score }
         val existingSameMode = current.firstOrNull { it.mode == entry.mode }
         if (existingSameMode != null && existingSameMode.score > entry.score) {
             return
         }
         val updated = current.filterNot { it.mode == entry.mode } + entry
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_PENDING_SUBMISSIONS, LeaderboardLogic.serialize(updated))
-            .apply()
+        if (commitSync) {
+            editor.commit()
+        } else {
+            editor.apply()
+        }
     }
 
     fun removePendingSubmission(mode: GameMode, submittedScore: Int) {

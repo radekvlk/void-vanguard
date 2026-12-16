@@ -74,7 +74,13 @@ data class PlayerProfile(
     val sfxEnabled: Boolean = true,
     val musicEnabled: Boolean = true,
     val screenShakeEnabled: Boolean = true
-)
+) {
+    fun bestScoreFor(mode: GameMode): Int = when (mode) {
+        GameMode.CLASSIC_1978 -> classicBestScore
+        GameMode.CAMPAIGN -> campaignBestScore
+        GameMode.ENDLESS -> endlessBestScore
+    }
+}
 
 enum class GamePhase {
     TITLE,
@@ -115,5 +121,6 @@ data class HudSnapshot(
     val bossTotalTurrets: Int = 0,
     val enemiesRemaining: Int = 0,
     val autoFireEnabled: Boolean = true,
-    val bannerText: String = ""
+    val bannerText: String = "",
+    val bossWeaponSummary: String = ""
 )

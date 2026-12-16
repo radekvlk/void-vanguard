@@ -4,10 +4,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import cz.radekvlk.voidvanguard.engine.BossArchetype
+import cz.radekvlk.voidvanguard.engine.BossBeamMode
 import cz.radekvlk.voidvanguard.engine.BossLaserState
 import cz.radekvlk.voidvanguard.engine.EnemyState
 import cz.radekvlk.voidvanguard.engine.GameEngine
@@ -15,7 +17,10 @@ import cz.radekvlk.voidvanguard.engine.ProjectileKind
 import cz.radekvlk.voidvanguard.engine.WorldCoords
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.VisualTheme
+import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.sin
 
 class GameRenderer {
@@ -62,6 +67,7 @@ class GameRenderer {
     private var cachedHorizonH = -1
     private val horizonDestRect = RectF()
     private val rect = RectF()
+    private val projPath = Path()
 
     data class ArenaTransform(
         val widthPx: Float,
@@ -547,43 +553,115 @@ class GameRenderer {
 
         when (b.laserState) {
             BossLaserState.TELEGRAPH -> {
-                val lx = b.laserTargetX * tf.scaleX
-                val pulse = (sin(time * 28f) + 1f) * 0.5f
-                val alpha = (95 + 135 * pulse).toInt()
                 val emitterY = by + 22f * tf.spriteScale
-                laserPaint.color = VectorSprites.withAlpha(dangerColor, 180)
-                canvas.drawCircle(bx, emitterY, (11f + 5f * pulse) * tf.spriteScale, laserPaint)
-                laserPaint.color = Color.WHITE
-                canvas.drawCircle(bx, emitterY, 4.5f * tf.spriteScale, laserPaint)
-                gridPaint.color = VectorSprites.withAlpha(dangerColor, alpha)
-                gridPaint.strokeWidth = 3.2f * tf.spriteScale
-                canvas.drawLine(bx, emitterY, lx, tf.heightPx, gridPaint)
-                gridPaint.color = VectorSprites.withAlpha(0xFFFFE066.toInt(), (110 + 120 * pulse).toInt())
-                gridPaint.strokeWidth = 2.2f * tf.spriteScale
-                canvas.drawCircle(lx, tf.heightPx - 14f * tf.spriteScale, (16f + 6f * pulse) * tf.spriteScale, gridPaint)
+                when (b.beamMode) {
+                    BossBeamMode.NONE -> Unit
+                    BossBeamMode.SWEEP_CENTER -> {
+                        drawSingleBeamTelegraph(canvas, tf, bx, emitterY, b.laserTargetX * tf.scaleX, dangerColor, time)
+                    }
+                    BossBeamMode.TWIN_LOCK -> {
+                        val minX = WorldCoords.ARENA_LEFT + 22f
+                        val maxX = WorldCoords.ARENA_RIGHT - 22f
+                        val leftX = (b.laserTargetX - b.beamSecondaryOffset).coerceIn(minX, maxX) * tf.scaleX
+                        val rightX = (b.laserTargetX + b.beamSecondaryOffset).coerceIn(minX, maxX) * tf.scaleX
+                        val twinColor = 0xFFC75BFF.toInt()
+                        drawSingleBeamTelegraph(canvas, tf, bx - 48f * tf.spriteScale, emitterY, leftX, twinColor, time)
+                        drawSingleBeamTelegraph(canvas, tf, bx + 48f * tf.spriteScale, emitterY, rightX, twinColor, time)
+                    }
+                    BossBeamMode.TRI_OVERDRIVE -> {
+                        val centerX = b.laserTargetX * tf.scaleX
+                        drawSingleBeamTelegraph(canvas, tf, bx, emitterY, centerX, dangerColor, time)
+                        if (b.phase >= 2) {
+                            val minX = WorldCoords.ARENA_LEFT + 22f
+                            val maxX = WorldCoords.ARENA_RIGHT - 22f
+                            val leftX = (b.laserTargetX - 195f).coerceIn(minX, maxX) * tf.scaleX
+                            val rightX = (b.laserTargetX + 195f).coerceIn(minX, maxX) * tf.scaleX
+                            drawSingleBeamTelegraph(canvas, tf, bx - 72f * tf.spriteScale, emitterY, leftX, 0xFFFFB02E.toInt(), time)
+                            drawSingleBeamTelegraph(canvas, tf, bx + 72f * tf.spriteScale, emitterY, rightX, 0xFFFFB02E.toInt(), time)
+                        }
+                    }
+                }
             }
             BossLaserState.FIRING -> {
-                val lx = b.laserX * tf.scaleX
-                val halfW = (16f + 3f * sin(time * 36f)) * tf.spriteScale
-                laserPaint.color = VectorSprites.withAlpha(dangerColor, 155)
-                canvas.drawRect(lx - halfW * 1.7f, by, lx + halfW * 1.7f, tf.heightPx, laserPaint)
-                laserPaint.color = VectorSprites.withAlpha(0xFFFFE066.toInt(), 185)
-                canvas.drawRect(lx - halfW * 0.9f, by, lx + halfW * 0.9f, tf.heightPx, laserPaint)
-                laserPaint.color = Color.WHITE
-                canvas.drawRect(lx - halfW * 0.42f, by, lx + halfW * 0.42f, tf.heightPx, laserPaint)
-                laserPaint.color = VectorSprites.withAlpha(dangerColor, 180)
-                canvas.drawOval(
-                    lx - halfW * 2.2f,
-                    tf.heightPx - 24f * tf.spriteScale,
-                    lx + halfW * 2.2f,
-                    tf.heightPx,
-                    laserPaint
-                )
+                when (b.beamMode) {
+                    BossBeamMode.NONE -> Unit
+                    BossBeamMode.SWEEP_CENTER -> {
+                        drawSingleBeamFiring(canvas, tf, b.laserX * tf.scaleX, by, dangerColor, time)
+                    }
+                    BossBeamMode.TWIN_LOCK -> {
+                        val minX = WorldCoords.ARENA_LEFT + 22f
+                        val maxX = WorldCoords.ARENA_RIGHT - 22f
+                        val leftX = (b.laserX - b.beamSecondaryOffset).coerceIn(minX, maxX) * tf.scaleX
+                        val rightX = (b.laserX + b.beamSecondaryOffset).coerceIn(minX, maxX) * tf.scaleX
+                        val twinColor = 0xFFC75BFF.toInt()
+                        drawSingleBeamFiring(canvas, tf, leftX, by, twinColor, time)
+                        drawSingleBeamFiring(canvas, tf, rightX, by, twinColor, time)
+                    }
+                    BossBeamMode.TRI_OVERDRIVE -> {
+                        drawSingleBeamFiring(canvas, tf, b.laserX * tf.scaleX, by, dangerColor, time)
+                        if (b.phase >= 2) {
+                            val minX = WorldCoords.ARENA_LEFT + 22f
+                            val maxX = WorldCoords.ARENA_RIGHT - 22f
+                            val leftX = (b.laserX - 195f).coerceIn(minX, maxX) * tf.scaleX
+                            val rightX = (b.laserX + 195f).coerceIn(minX, maxX) * tf.scaleX
+                            drawSingleBeamFiring(canvas, tf, leftX, by, 0xFFFFB02E.toInt(), time)
+                            drawSingleBeamFiring(canvas, tf, rightX, by, 0xFFFFB02E.toInt(), time)
+                        }
+                    }
+                }
             }
             BossLaserState.IDLE -> Unit
         }
 
         sprites.drawBoss(canvas, b, bx, by, tf.spriteScale, time, engine.profile.selectedTheme)
+    }
+
+    private fun drawSingleBeamTelegraph(
+        canvas: Canvas,
+        tf: ArenaTransform,
+        emitterX: Float,
+        emitterY: Float,
+        targetX: Float,
+        beamColor: Int,
+        time: Float
+    ) {
+        val pulse = (sin(time * 28f) + 1f) * 0.5f
+        val alpha = (95 + 135 * pulse).toInt()
+        laserPaint.color = VectorSprites.withAlpha(beamColor, 180)
+        canvas.drawCircle(emitterX, emitterY, (11f + 5f * pulse) * tf.spriteScale, laserPaint)
+        laserPaint.color = Color.WHITE
+        canvas.drawCircle(emitterX, emitterY, 4.5f * tf.spriteScale, laserPaint)
+        gridPaint.color = VectorSprites.withAlpha(beamColor, alpha)
+        gridPaint.strokeWidth = 3.2f * tf.spriteScale
+        canvas.drawLine(emitterX, emitterY, targetX, tf.heightPx, gridPaint)
+        gridPaint.color = VectorSprites.withAlpha(0xFFFFE066.toInt(), (110 + 120 * pulse).toInt())
+        gridPaint.strokeWidth = 2.2f * tf.spriteScale
+        canvas.drawCircle(targetX, tf.heightPx - 14f * tf.spriteScale, (16f + 6f * pulse) * tf.spriteScale, gridPaint)
+    }
+
+    private fun drawSingleBeamFiring(
+        canvas: Canvas,
+        tf: ArenaTransform,
+        lx: Float,
+        by: Float,
+        beamColor: Int,
+        time: Float
+    ) {
+        val halfW = (16f + 3f * sin(time * 36f)) * tf.spriteScale
+        laserPaint.color = VectorSprites.withAlpha(beamColor, 155)
+        canvas.drawRect(lx - halfW * 1.7f, by, lx + halfW * 1.7f, tf.heightPx, laserPaint)
+        laserPaint.color = VectorSprites.withAlpha(0xFFFFE066.toInt(), 185)
+        canvas.drawRect(lx - halfW * 0.9f, by, lx + halfW * 0.9f, tf.heightPx, laserPaint)
+        laserPaint.color = Color.WHITE
+        canvas.drawRect(lx - halfW * 0.42f, by, lx + halfW * 0.42f, tf.heightPx, laserPaint)
+        laserPaint.color = VectorSprites.withAlpha(beamColor, 180)
+        canvas.drawOval(
+            lx - halfW * 2.2f,
+            tf.heightPx - 24f * tf.spriteScale,
+            lx + halfW * 2.2f,
+            tf.heightPx,
+            laserPaint
+        )
     }
 
     private fun drawPlayer(
@@ -749,6 +827,90 @@ class GameRenderer {
                     projGlowPaint.color = VectorSprites.withAlpha(dangerColor, 165)
                     canvas.drawCircle(px, py, 9.2f * s, projGlowPaint)
                     canvas.drawCircle(px, py, 4f * s, projCorePaint)
+                }
+                ProjectileKind.BOSS_WAVE_BOLT -> {
+                    val pulse = 0.75f + 0.25f * sin(time * 18f + p.wavePhase)
+                    val waveColor = 0xFF00F0FF.toInt()
+                    projGlowPaint.color = VectorSprites.withAlpha(waveColor, 150)
+                    canvas.drawCircle(px, py, (8.6f + 2f * pulse) * s, projGlowPaint)
+                    boltPaint.color = VectorSprites.withAlpha(0xFF38FF9C.toInt(), 210)
+                    boltPaint.strokeWidth = 2.2f * s
+                    canvas.drawCircle(px, py, (10.5f + 2f * pulse) * s, boltPaint)
+                    canvas.drawCircle(px, py, 3.6f * s, projCorePaint)
+                }
+                ProjectileKind.BOSS_MINE -> {
+                    val nearDetonate = p.splitTimer in 0f..0.60f
+                    val mineColor = if (nearDetonate && ((time * 24f).toInt() % 2 == 0)) {
+                        0xFFFFE066.toInt()
+                    } else {
+                        0xFFFF3B5C.toInt()
+                    }
+                    val pulse = 1f + 0.14f * sin(time * 14f)
+                    val r = 10.5f * s * pulse
+                    projGlowPaint.color = VectorSprites.withAlpha(mineColor, 125)
+                    canvas.drawCircle(px, py, r * 1.35f, projGlowPaint)
+                    boltPaint.color = mineColor
+                    boltPaint.strokeWidth = 2.4f * s
+                    val spike = r * 1.15f
+                    canvas.drawLine(px - spike, py - spike, px + spike, py + spike, boltPaint)
+                    canvas.drawLine(px + spike, py - spike, px - spike, py + spike, boltPaint)
+                    canvas.drawCircle(px, py, r * 0.75f, boltPaint)
+                    canvas.drawCircle(px, py, 4.2f * s, projCorePaint)
+                }
+                ProjectileKind.BOSS_BOUNCE -> {
+                    val amber = 0xFFFFB000.toInt()
+                    projGlowPaint.color = VectorSprites.withAlpha(amber, 165)
+                    canvas.drawCircle(px, py, 10.5f * s, projGlowPaint)
+                    boltPaint.color = Color.WHITE
+                    boltPaint.strokeWidth = 2.1f * s
+                    canvas.drawCircle(px, py, 7.2f * s, boltPaint)
+                    canvas.drawCircle(px, py, 3.8f * s, projCorePaint)
+                }
+                ProjectileKind.BOSS_HOMING -> {
+                    val mag = 0xFFFF3DF0.toInt()
+                    val deg = (atan2(p.vy, p.vx) * 180f / PI.toFloat())
+                    canvas.save()
+                    canvas.translate(px, py)
+                    canvas.rotate(deg)
+                    projPath.reset()
+                    projPath.moveTo(12f * s, 0f)
+                    projPath.lineTo(-8f * s, -6.2f * s)
+                    projPath.lineTo(-4.5f * s, 0f)
+                    projPath.lineTo(-8f * s, 6.2f * s)
+                    projPath.close()
+                    projGlowPaint.color = VectorSprites.withAlpha(mag, 130)
+                    canvas.drawCircle(0f, 0f, 11.5f * s, projGlowPaint)
+                    projGlowPaint.color = mag
+                    canvas.drawPath(projPath, projGlowPaint)
+                    canvas.drawCircle(3f * s, 0f, 3.2f * s, projCorePaint)
+                    canvas.restore()
+                }
+                ProjectileKind.BOSS_BOMB -> {
+                    val gold = 0xFFFFE066.toInt()
+                    val crimson = 0xFFFF2A45.toInt()
+                    projGlowPaint.color = VectorSprites.withAlpha(crimson, 145)
+                    canvas.drawRoundRect(px - 7.5f * s, py - 13f * s, px + 7.5f * s, py + 13f * s, 6f * s, 6f * s, projGlowPaint)
+                    projGlowPaint.color = gold
+                    canvas.drawRoundRect(px - 4.4f * s, py - 9f * s, px + 4.4f * s, py + 9f * s, 4f * s, 4f * s, projGlowPaint)
+                    boltPaint.color = crimson
+                    boltPaint.strokeWidth = 2.4f * s
+                    canvas.drawLine(px - 8.5f * s, py - 8f * s, px + 8.5f * s, py - 8f * s, boltPaint)
+                    canvas.drawCircle(px, py + 3f * s, 2.8f * s, projCorePaint)
+                }
+                ProjectileKind.BOSS_SPLIT_ORB -> {
+                    val violet = 0xFFC75BFF.toInt()
+                    val r = (10f + 1.5f * sin(time * 16f)) * s
+                    projGlowPaint.color = VectorSprites.withAlpha(violet, 140)
+                    canvas.drawCircle(px, py, r * 1.2f, projGlowPaint)
+                    projPath.reset()
+                    projPath.moveTo(px, py - r)
+                    projPath.lineTo(px + r * 0.85f, py)
+                    projPath.lineTo(px, py + r)
+                    projPath.lineTo(px - r * 0.85f, py)
+                    projPath.close()
+                    projGlowPaint.color = violet
+                    canvas.drawPath(projPath, projGlowPaint)
+                    canvas.drawCircle(px, py, 3.6f * s, projCorePaint)
                 }
             }
         }

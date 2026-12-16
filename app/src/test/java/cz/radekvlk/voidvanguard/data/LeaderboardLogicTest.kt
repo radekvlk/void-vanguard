@@ -148,4 +148,82 @@ class LeaderboardLogicTest {
         assertEquals(3, LeaderboardLogic.entriesForMode(migrated, GameMode.CAMPAIGN).first().sectorReached)
         assertTrue(LeaderboardLogic.entriesForMode(migrated, GameMode.ENDLESS).isEmpty())
     }
+
+    @Test
+    fun `reconcileLocalWithProfile syncs higher profile best into non-empty leaderboard and raises lower profile best`() {
+        val existing = listOf(
+            HighScoreEntry(
+                id = 10L,
+                pilotName = "BOB",
+                score = 57_000,
+                mode = GameMode.CAMPAIGN,
+                difficulty = DifficultyLevel.NORMAL,
+                waveReached = 2,
+                sectorReached = 2,
+                timestampMs = 10L
+            ),
+            HighScoreEntry(
+                id = 11L,
+                pilotName = "BOB",
+                score = 12_000,
+                mode = GameMode.ENDLESS,
+                difficulty = DifficultyLevel.NORMAL,
+                waveReached = 8,
+                sectorReached = 2,
+                timestampMs = 11L
+            )
+        )
+        val profile = PlayerProfile(
+            lastPilotName = "BOB",
+            campaignBestScore = 215_000,
+            endlessBestScore = 3_000,
+            highestUnlockedSector = 4
+        )
+        val (reconciledEntries, reconciledProfile) = LeaderboardLogic.reconcileLocalWithProfile(
+            existing = existing,
+            profile = profile,
+            nowMs = 5000L
+        )
+
+        val campaignTop = LeaderboardLogic.entriesForMode(reconciledEntries, GameMode.CAMPAIGN).first()
+        assertEquals(215_000, campaignTop.score)
+        assertEquals(4, campaignTop.sectorReached)
+        assertEquals(215_000, reconciledProfile.campaignBestScore)
+        assertEquals(12_000, reconciledProfile.endlessBestScore)
+    }
+
+    @Test
+    fun `insertEntry updates existing run entry with same id in place without duplicates`() {
+        val initial = listOf(
+            HighScoreEntry(
+                id = 9001L,
+                pilotName = "ACE",
+                score = 60_000,
+                mode = GameMode.CAMPAIGN,
+                difficulty = DifficultyLevel.NORMAL,
+                waveReached = 2,
+                sectorReached = 2,
+                timestampMs = 9001L
+            )
+        )
+        val updated = LeaderboardLogic.insertEntry(
+            initial,
+            HighScoreEntry(
+                id = 9001L,
+                pilotName = "BOB",
+                score = 240_000,
+                mode = GameMode.CAMPAIGN,
+                difficulty = DifficultyLevel.NORMAL,
+                waveReached = 4,
+                sectorReached = 5,
+                victory = true,
+                timestampMs = 9999L
+            )
+        )
+        val campaign = LeaderboardLogic.entriesForMode(updated, GameMode.CAMPAIGN)
+        assertEquals(1, campaign.size)
+        assertEquals("BOB", campaign.first().pilotName)
+        assertEquals(240_000, campaign.first().score)
+        assertTrue(campaign.first().victory)
+    }
 }

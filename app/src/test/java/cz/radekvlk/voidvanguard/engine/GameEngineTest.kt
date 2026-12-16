@@ -278,10 +278,12 @@ class GameEngineTest {
         }
         assertEquals(startCore, kraken.coreHp)
 
-        // Trigger Kraken Tentacle Plasma Wave
+        // Trigger Kraken Tentacle Wave Lash + Bio-Mines
         kraken.specialTimer = 0.01f
         engine.step(0.02f, PlayerInput())
-        assertTrue(engine.projectiles.count { !it.fromPlayer && it.kind == ProjectileKind.ENEMY_PLASMA } >= 4)
+        assertEquals(BossBeamMode.NONE, kraken.beamMode)
+        assertTrue(engine.projectiles.count { !it.fromPlayer && it.kind == ProjectileKind.BOSS_WAVE_BOLT } >= 4)
+        assertTrue(engine.projectiles.any { !it.fromPlayer && it.kind == ProjectileKind.BOSS_MINE })
 
         // Destroy turrets -> shield drops and core takes full damage
         kraken.turrets.forEach { it.hp = 0 }
@@ -517,5 +519,154 @@ class GameEngineTest {
             assertFalse("Retro sector name leaked $word", retroWave.sector.name.contains(word, ignoreCase = true))
             assertFalse("Retro sector subtitle leaked $word", retroWave.sector.subtitle.contains(word, ignoreCase = true))
         }
+    }
+
+    private fun advanceToSectorBoss(engine: GameEngine, sector: Int, difficulty: DifficultyLevel = DifficultyLevel.NORMAL): Boss {
+        engine.startRun(GameMode.CAMPAIGN, sector, PlayerProfile(autoFireEnabled = false, difficulty = difficulty))
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        return engine.boss!!
+    }
+
+    @Test
+    fun `kraken bio-mines detonate into radial shards and can be shot down mid-air`() {
+        val engine = GameEngine(Random(40))
+        val kraken = advanceToSectorBoss(engine, 1)
+        assertEquals(BossBeamMode.NONE, kraken.beamMode)
+
+        // Mine detonating naturally spawns radial ENEMY_PLASMA shards
+        engine.projectiles.clear()
+        engine.projectiles += Projectile(
+            x = 500f, y = 400f, vx = 0f, vy = 80f,
+            fromPlayer = false, kind = ProjectileKind.BOSS_MINE, radius = 10f, splitTimer = 0.01f
+        )
+        engine.step(0.02f, PlayerInput())
+        assertTrue(engine.projectiles.none { it.kind == ProjectileKind.BOSS_MINE })
+        assertEquals(6, engine.projectiles.count { !it.fromPlayer && it.kind == ProjectileKind.ENEMY_PLASMA })
+
+        // Player shot intercepts BOSS_MINE cleanly mid-air without detonating shards
+        engine.projectiles.clear()
+        val scoreBefore = engine.score
+        engine.projectiles += Projectile(
+            x = 500f, y = 400f, vx = 0f, vy = 60f,
+            fromPlayer = false, kind = ProjectileKind.BOSS_MINE, radius = 10f, splitTimer = 2.0f
+        )
+        engine.projectiles += Projectile(
+            x = 500f, y = 406f, vx = 0f, vy = -400f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, radius = 5f
+        )
+        engine.step(0.016f, PlayerInput())
+        assertTrue(engine.projectiles.none { it.kind == ProjectileKind.BOSS_MINE })
+        assertTrue(engine.projectiles.none { it.kind == ProjectileKind.ENEMY_PLASMA })
+        assertTrue(engine.score > scoreBefore)
+    }
+
+    @Test
+    fun `iron scorpion turret fires ricochet shell that bounces off arena wall`() {
+        val engine = GameEngine(Random(41))
+        val scorpion = advanceToSectorBoss(engine, 2)
+        assertEquals(BossBeamMode.SWEEP_CENTER, scorpion.beamMode)
+
+        scorpion.turrets.first().fireTimer = 0.01f
+        engine.step(0.02f, PlayerInput())
+        val bounceShot = engine.projectiles.firstOrNull { it.kind == ProjectileKind.BOSS_BOUNCE }
+        assertNotNull(bounceShot)
+
+        // Place near left arena wall moving left -> verify reflection
+        bounceShot!!.x = WorldCoords.ARENA_LEFT + bounceShot.radius + 1f
+        bounceShot.vx = -300f
+        bounceShot.vy = 200f
+        bounceShot.bouncesRemaining = 1
+        engine.step(0.02f, PlayerInput())
+        assertTrue(bounceShot.vx > 0f)
+        assertEquals(0, bounceShot.bouncesRemaining)
+    }
+
+    @Test
+    fun `hydra carrier has no beam, fires destructible homing seekers, and drops carpet bombs`() {
+        val engine = GameEngine(Random(42))
+        val hydra = advanceToSectorBoss(engine, 3)
+        assertEquals(BossBeamMode.NONE, hydra.beamMode)
+
+        // Beam timer expiring does not enter TELEGRAPH/FIRING
+        hydra.laserTimer = 0.01f
+        engine.step(0.02f, PlayerInput())
+        assertEquals(BossLaserState.IDLE, hydra.laserState)
+
+        // Core barrage starts carpet-bombing sequence dropping BOSS_BOMB
+        hydra.barrageTimer = 0.01f
+        repeat(20) { engine.step(0.05f, PlayerInput()) }
+        assertTrue(engine.projectiles.any { it.kind == ProjectileKind.BOSS_BOMB })
+
+        // Turret fires BOSS_HOMING which can be shot down mid-air
+        engine.projectiles.clear()
+        hydra.turrets.first().fireTimer = 0.01f
+        engine.step(0.02f, PlayerInput())
+        val seeker = engine.projectiles.firstOrNull { it.kind == ProjectileKind.BOSS_HOMING }
+        assertNotNull(seeker)
+
+        engine.projectiles += Projectile(
+            x = seeker!!.x, y = seeker.y, vx = 0f, vy = -200f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, radius = 6f
+        )
+        engine.step(0.016f, PlayerInput())
+        assertTrue(engine.projectiles.none { it.kind == ProjectileKind.BOSS_HOMING })
+    }
+
+    @Test
+    fun `quantum phantom fires splitting prism orbs and uses twin-lock beams`() {
+        val engine = GameEngine(Random(43))
+        val phantom = advanceToSectorBoss(engine, 4)
+        assertEquals(BossBeamMode.TWIN_LOCK, phantom.beamMode)
+
+        // Split orb splits mid-air into 3 ENEMY_PLASMA shards
+        engine.projectiles.clear()
+        engine.projectiles += Projectile(
+            x = 500f, y = 300f, vx = 0f, vy = 260f,
+            fromPlayer = false, kind = ProjectileKind.BOSS_SPLIT_ORB, radius = 8f, splitTimer = 0.01f
+        )
+        engine.step(0.02f, PlayerInput())
+        assertTrue(engine.projectiles.none { it.kind == ProjectileKind.BOSS_SPLIT_ORB })
+        assertEquals(3, engine.projectiles.count { !it.fromPlayer && it.kind == ProjectileKind.ENEMY_PLASMA })
+
+        // Twin beam damages player at offset lane while leaving center safe
+        engine.player.invulnTimer = 0f
+        val startLives = engine.player.lives
+        phantom.laserState = BossLaserState.FIRING
+        phantom.laserTimer = 0.5f
+        phantom.laserX = 500f
+        phantom.laserTargetX = 500f
+        phantom.beamSecondaryOffset = 118f
+        engine.player.x = 500f // center lane between the twin beams
+        engine.step(0.016f, PlayerInput())
+        assertEquals(startLives, engine.player.lives)
+
+        engine.player.x = 500f + 118f // directly inside right twin beam
+        engine.step(0.016f, PlayerInput())
+        assertEquals(startLives - 1, engine.player.lives)
+    }
+
+    @Test
+    fun `omega overlord uses tri-overdrive beams, asymmetric turrets, and MK-II tier on level 6+`() {
+        val engine = GameEngine(Random(44))
+        val omega = advanceToSectorBoss(engine, 5)
+        assertEquals(BossBeamMode.TRI_OVERDRIVE, omega.beamMode)
+
+        // Outer turret (id 1) fires BOSS_BOUNCE in Phase 1; inner turret (id 2) fires BOSS_HOMING
+        engine.projectiles.clear()
+        omega.turrets.first { it.id == 1 }.fireTimer = 0.01f
+        omega.turrets.first { it.id == 2 }.fireTimer = 0.01f
+        engine.step(0.02f, PlayerInput())
+        assertTrue(engine.projectiles.any { it.kind == ProjectileKind.BOSS_BOUNCE })
+        assertTrue(engine.projectiles.any { it.kind == ProjectileKind.BOSS_HOMING })
+
+        // Level 6+ boss has weaponTier >= 1 and MK-II name without forbidden trademarks
+        val mk2Boss = WaveDirector.buildWave(GameMode.CAMPAIGN, 6, 4, 24, DifficultyLevel.NORMAL) { 1 }.boss!!
+        assertEquals(1, mk2Boss.weaponTier)
+        assertTrue(mk2Boss.name.contains("MK-II"))
+        assertFalse(mk2Boss.name.contains("INVADER", ignoreCase = true))
     }
 }

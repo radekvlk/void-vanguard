@@ -137,7 +137,7 @@ fun GamePhaseOverlay(
     }
 
     val ensureSavedThen: (() -> Unit) -> Unit = { action ->
-        if (canSaveScore && !hasSavedHighScore) {
+        if (canSaveScore && (!hasSavedHighScore || LeaderboardLogic.sanitizePilotName(pilotInput) != profile.lastPilotName)) {
             onSaveHighScore(pilotInput)
         }
         action()
@@ -199,25 +199,37 @@ fun GamePhaseOverlay(
                     }
                 }
 
-                if (canSaveScore && !hasSavedHighScore) {
+                if (canSaveScore) {
                     Spacer(modifier = Modifier.height(14.dp))
+                    val nameChanged = LeaderboardLogic.sanitizePilotName(pilotInput) != profile.lastPilotName
+                    val statusHeadline = when {
+                        !hasSavedHighScore && predictedRank == 1 -> "★ NEW #1 HIGH SCORE! ★"
+                        !hasSavedHighScore && predictedRank != null -> "TOP 10 RECORD #$predictedRank • SYNC ONLINE"
+                        !hasSavedHighScore -> "SUBMIT SCORE TO SHARED BOARD"
+                        onlineStatus == OnlineSyncStatus.SYNCING -> "SYNCING SCORE ONLINE..."
+                        lastOnlineRank != null -> "★ SAVED • SHARED ONLINE RANK #$lastOnlineRank ★"
+                        onlineStatus == OnlineSyncStatus.OFFLINE -> "SAVED LOCALLY • WILL SYNC ONLINE"
+                        else -> "★ SCORE SAVED & SYNCED ★"
+                    }
+                    val statusColor = when {
+                        lastOnlineRank == 1 || predictedRank == 1 -> Color(0xFFFFE066)
+                        lastOnlineRank != null -> Color(0xFF00F0FF)
+                        onlineStatus == OnlineSyncStatus.OFFLINE -> colors.secondary
+                        else -> Color(0xFFFFE066)
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF0A140E))
-                            .border(1.3.dp, Color(0xFFFFE066).copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                            .border(1.3.dp, statusColor.copy(alpha = 0.72f), RoundedCornerShape(10.dp))
                             .padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = when {
-                                predictedRank == 1 -> "★ NEW #1 HIGH SCORE! ★"
-                                predictedRank != null -> "TOP 10 RECORD #$predictedRank • SYNC ONLINE"
-                                else -> "SUBMIT SCORE TO SHARED BOARD"
-                            },
-                            color = Color(0xFFFFE066),
-                            fontSize = 12.sp,
+                            text = statusHeadline,
+                            color = statusColor,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
                             fontFamily = FontFamily.Monospace,
                             textAlign = TextAlign.Center
@@ -270,35 +282,18 @@ fun GamePhaseOverlay(
                                 )
                             }
                             NeonActionButton(
-                                label = "SAVE",
-                                accentColor = Color(0xFFFFE066),
+                                label = when {
+                                    !hasSavedHighScore -> "SAVE"
+                                    nameChanged -> "UPDATE"
+                                    else -> "SAVED ✓"
+                                },
+                                accentColor = if (!hasSavedHighScore || nameChanged) Color(0xFFFFE066) else colors.primary,
                                 onClick = { onSaveHighScore(pilotInput) },
                                 fontSize = 12.sp,
                                 verticalPadding = 10.dp
                             )
                         }
                     }
-                } else if (canSaveScore && hasSavedHighScore) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val syncMsg = when {
-                        onlineStatus == OnlineSyncStatus.SYNCING -> "SYNCING SCORE ONLINE..."
-                        lastOnlineRank != null -> "★ SHARED ONLINE RANK #$lastOnlineRank"
-                        onlineStatus == OnlineSyncStatus.OFFLINE -> "SAVED LOCALLY • WILL SYNC ONLINE"
-                        else -> "SCORE SAVED & SYNCED"
-                    }
-                    val syncColor = when {
-                        lastOnlineRank != null -> Color(0xFFFFE066)
-                        onlineStatus == OnlineSyncStatus.OFFLINE -> colors.secondary
-                        else -> colors.primary
-                    }
-                    Text(
-                        text = syncMsg,
-                        color = syncColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        textAlign = TextAlign.Center
-                    )
                 }
 
                 if (isEndPhase && (topOnlineEntries.isNotEmpty() || topLocalEntries.isNotEmpty())) {

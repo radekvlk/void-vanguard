@@ -121,6 +121,44 @@ object LeaderboardLogic {
         return seeded
     }
 
+    /**
+     * Reconciles per-mode local leaderboard entries with [PlayerProfile] best scores
+     * so neither store can silently drift behind the other.
+     */
+    fun reconcileLocalWithProfile(
+        existing: List<HighScoreEntry>,
+        profile: PlayerProfile,
+        nowMs: Long
+    ): Pair<List<HighScoreEntry>, PlayerProfile> {
+        var entries = existing
+        var nextProfile = profile
+        for (mode in GameMode.entries) {
+            val profileBest = nextProfile.bestScoreFor(mode)
+            val localBest = entriesForMode(entries, mode).firstOrNull()?.score ?: 0
+            if (profileBest > localBest) {
+                val entry = HighScoreEntry(
+                    id = nowMs + mode.ordinal,
+                    pilotName = sanitizePilotName(nextProfile.lastPilotName),
+                    score = profileBest,
+                    mode = mode,
+                    difficulty = nextProfile.difficulty,
+                    waveReached = 1,
+                    sectorReached = if (mode == GameMode.CAMPAIGN) nextProfile.highestUnlockedSector.coerceIn(1, 5) else 1,
+                    victory = false,
+                    timestampMs = nowMs + mode.ordinal
+                )
+                entries = insertEntry(entries, entry)
+            } else if (localBest > profileBest) {
+                nextProfile = when (mode) {
+                    GameMode.CLASSIC_1978 -> nextProfile.copy(classicBestScore = localBest)
+                    GameMode.CAMPAIGN -> nextProfile.copy(campaignBestScore = localBest)
+                    GameMode.ENDLESS -> nextProfile.copy(endlessBestScore = localBest)
+                }
+            }
+        }
+        return entries to nextProfile
+    }
+
     fun serialize(entries: List<HighScoreEntry>): String {
         return entries.joinToString("\n") { e ->
             listOf(
@@ -191,12 +229,20 @@ class SharedPreferencesLeaderboardRepository(context: Context) : LeaderboardStor
     }
 
     override fun saveAll(entries: List<HighScoreEntry>) {
+        saveAll(entries, commitSync = false)
+    }
+
+    fun saveAll(entries: List<HighScoreEntry>, commitSync: Boolean) {
         val normalized = GameMode.entries.flatMap { mode ->
             LeaderboardLogic.entriesForMode(entries, mode)
         }
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(KEY_ENTRIES, LeaderboardLogic.serialize(normalized))
-            .apply()
+        if (commitSync) {
+            editor.commit()
+        } else {
+            editor.apply()
+        }
     }
 
     companion object {
