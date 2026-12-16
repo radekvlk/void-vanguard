@@ -33,9 +33,10 @@ class SynthAudioEngine(context: Context) {
     private val legacyCacheDirs = listOf(
         File(context.cacheDir, "void_sfx_v4"),
         File(context.cacheDir, "void_sfx_v5"),
-        File(context.cacheDir, "void_sfx_v6")
+        File(context.cacheDir, "void_sfx_v6"),
+        File(context.cacheDir, "void_sfx_v7")
     )
-    private val cacheDir = File(context.cacheDir, "void_sfx_v7").apply { mkdirs() }
+    private val cacheDir = File(context.cacheDir, "void_sfx_v8").apply { mkdirs() }
     private val pitchRng = Random(1337)
     private var lastFirePlayedMs = 0L
     private var lastBunkerPlayedMs = 0L
@@ -100,41 +101,29 @@ class SynthAudioEngine(context: Context) {
         loadClip("enemy_fire", AudioSynthesizer.synthEnemyZap())
         loadClip("enemy_hit", AudioSynthesizer.synthRicochetPing())
         loadClip("enemy_explode", AudioSynthesizer.synthClassicInvaderKill())
-        loadClip("shield_block", AudioSynthesizer.synthCrystallinePing(0.11f, 1240f, 1860f, 0.72f))
+        loadClip("shield_block", AudioSynthesizer.synthShieldBlock())
         loadClip("shield_break", AudioSynthesizer.synthShieldShatter())
         loadClip("bunker_hit", AudioSynthesizer.synthBunkerCrunch())
         loadClip("shot_clash", AudioSynthesizer.synthShotClash())
         loadClip("player_hit", AudioSynthesizer.synthClassicPlayerExplosion())
         loadClip("dash", AudioSynthesizer.synthPhaseDash())
         loadClip("emp", AudioSynthesizer.synthEmpNova())
-        loadClip(
-            "powerup",
-            AudioSynthesizer.synthHarmonicArpeggio(floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f), 0.06f, 0.78f, echo = true)
-        )
-        loadClip(
-            "star_core",
-            AudioSynthesizer.synthHarmonicArpeggio(floatArrayOf(987.77f, 1479.98f), 0.055f, 0.68f, echo = true)
-        )
+        loadClip("powerup", AudioSynthesizer.synthPowerup())
+        loadClip("star_core", AudioSynthesizer.synthStarCore())
         loadClip("ufo_loop", AudioSynthesizer.synthSeamlessUfoLoop())
         loadClip("ufo_explode", AudioSynthesizer.synthUfoCrash())
         loadClip("boss_warn", AudioSynthesizer.synthBossBrassAlarm())
         loadClip("boss_laser", AudioSynthesizer.synthBossLaserBeam())
         loadClip("boss_explode", AudioSynthesizer.synthBossDetonation())
-        loadClip(
-            "wave_clear",
-            AudioSynthesizer.synthHarmonicArpeggio(floatArrayOf(440f, 554.37f, 659.25f, 880f, 1108.73f), 0.075f, 0.80f, echo = true)
-        )
+        loadClip("wave_clear", AudioSynthesizer.synthWaveClear())
         loadClip("extra_life", AudioSynthesizer.synthExtraLifeFanfare())
         loadClip("new_record", AudioSynthesizer.synthNewRecordFanfare())
-        loadClip(
-            "game_over",
-            AudioSynthesizer.synthHarmonicArpeggio(floatArrayOf(392f, 349.23f, 311.13f, 261.63f), 0.14f, 0.76f, echo = true)
-        )
+        loadClip("game_over", AudioSynthesizer.synthGameOver())
 
-        // Original 4-note D-minor cyber pulse march (D2, F2, A2, E2) with rich harmonics
+        // Stylized retro-modern 4-note D-minor march pulse (D2, F2, A2, E2)
         val beatNotes = floatArrayOf(73.42f, 87.31f, 110.0f, 82.41f)
         beatNotes.forEachIndexed { idx, freq ->
-            loadClip("beat_$idx", AudioSynthesizer.synthClassicMarchBass(0.13f, freq))
+            loadClip("beat_$idx", AudioSynthesizer.synthClassicMarchBass(0.15f, freq))
         }
     }
 

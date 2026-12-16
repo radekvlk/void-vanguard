@@ -591,8 +591,8 @@ fun SettingsOverlay(
                 )
 
                 SettingToggleRow(
-                    title = "Realistic Combat SFX",
-                    subtitle = "Weapons, explosions, impacts & heartbeat bass",
+                    title = "Arcade Combat SFX",
+                    subtitle = "Stylized neon lasers, explosions & arcade cues",
                     checked = profile.sfxEnabled,
                     colors = colors,
                     onCheckedChange = { onUpdateProfile(profile.copy(sfxEnabled = it)) }
