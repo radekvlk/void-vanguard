@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import cz.radekvlk.voidvanguard.BuildConfig
 import cz.radekvlk.voidvanguard.audio.SynthAudioEngine
 import cz.radekvlk.voidvanguard.data.FreezeWatchdog
 import cz.radekvlk.voidvanguard.data.HighScoreEntry
@@ -99,6 +100,7 @@ fun CockpitGameScreen(
     onRunEnded: (HudSnapshot) -> Unit,
     onSaveHighScore: (String) -> Unit,
     onOpenLeaderboard: () -> Unit,
+    onContinueEndless: () -> Unit = {},
     onRestartRun: () -> Unit,
     onOpenHangar: () -> Unit,
     onExitToTitle: () -> Unit
@@ -319,6 +321,11 @@ fun CockpitGameScreen(
                     engine.advanceAfterSectorClear()
                     hud = engine.snapshotHud()
                 },
+                onContinueEndless = {
+                    onContinueEndless()
+                    engine.continueIntoEndlessFromVictory()
+                    hud = engine.snapshotHud()
+                },
                 onRestart = {
                     audioEngine.stopUfoLoop()
                     onRestartRun()
@@ -339,9 +346,13 @@ fun CockpitGameScreen(
             SettingsOverlay(
                 profile = profile,
                 onUpdateProfile = onUpdateProfile,
-                onCheckUpdates = {
-                    showSettings = false
-                    showUpdateDialog = true
+                onCheckUpdates = if (BuildConfig.ENABLE_GITHUB_OTA) {
+                    {
+                        showSettings = false
+                        showUpdateDialog = true
+                    }
+                } else {
+                    null
                 },
                 onOpenDiagnostics = onOpenDiagnostics?.let { openDiag ->
                     {
@@ -353,8 +364,8 @@ fun CockpitGameScreen(
             )
         }
 
-        if (showUpdateDialog) {
-            OtaUpdateDialog(
+        if (BuildConfig.ENABLE_GITHUB_OTA && showUpdateDialog) {
+            OtaUpdateHost(
                 profile = profile,
                 onDismiss = { showUpdateDialog = false }
             )
@@ -599,7 +610,7 @@ private fun FloatingArcadeTopHud(
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 val wavePillText = when {
-                    isClassic -> "CLASSIC 1978 • WAVE ${hud.totalWave.toString().padStart(2, '0')}"
+                    isClassic -> "RETRO ARCADE • WAVE ${hud.totalWave.toString().padStart(2, '0')}"
                     hud.bossActive -> "LVL ${hud.sector} • BOSS FIGHT"
                     hud.waveInSector == hud.wavesPerLevel - 1 -> "LVL ${hud.sector} • W${hud.waveInSector}/${hud.wavesPerLevel} • BOSS NEXT"
                     else -> "LVL ${hud.sector} • WAVE ${hud.waveInSector}/${hud.wavesPerLevel}"

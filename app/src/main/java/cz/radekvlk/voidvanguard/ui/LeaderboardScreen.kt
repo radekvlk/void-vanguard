@@ -412,7 +412,7 @@ fun LeaderboardScreen(
                             if (selectedMode == GameMode.CLASSIC_1978) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "BONUS CANNON AT 1,500 PTS • TOP MYSTERY UFO: 300",
+                                    text = "BONUS SHIP AT 1,500 PTS • TOP BONUS CRUISER: 300",
                                     color = colors.primary,
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,

@@ -32,9 +32,10 @@ class SynthAudioEngine(context: Context) {
     private val soundIds = ConcurrentHashMap<String, Int>()
     private val legacyCacheDirs = listOf(
         File(context.cacheDir, "void_sfx_v4"),
-        File(context.cacheDir, "void_sfx_v5")
+        File(context.cacheDir, "void_sfx_v5"),
+        File(context.cacheDir, "void_sfx_v6")
     )
-    private val cacheDir = File(context.cacheDir, "void_sfx_v6").apply { mkdirs() }
+    private val cacheDir = File(context.cacheDir, "void_sfx_v7").apply { mkdirs() }
     private val pitchRng = Random(1337)
     private var lastFirePlayedMs = 0L
     private var lastBunkerPlayedMs = 0L
@@ -130,8 +131,8 @@ class SynthAudioEngine(context: Context) {
             AudioSynthesizer.synthHarmonicArpeggio(floatArrayOf(392f, 349.23f, 311.13f, 261.63f), 0.14f, 0.76f, echo = true)
         )
 
-        // Iconic 4-note descending 1978 Space Invaders bass march (F2, Eb2, D2, C2) with rich harmonics
-        val beatNotes = floatArrayOf(98.0f, 87.31f, 82.41f, 73.42f)
+        // Original 4-note D-minor cyber pulse march (D2, F2, A2, E2) with rich harmonics
+        val beatNotes = floatArrayOf(73.42f, 87.31f, 110.0f, 82.41f)
         beatNotes.forEachIndexed { idx, freq ->
             loadClip("beat_$idx", AudioSynthesizer.synthClassicMarchBass(0.13f, freq))
         }

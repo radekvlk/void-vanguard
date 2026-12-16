@@ -195,12 +195,12 @@ class VectorSprites {
     ) {
         val frame = marchFrame % 2
         val matrix = when (enemy.type) {
-            EnemyType.CLASSIC_SQUID -> if (frame == 0) SQUID_0 else SQUID_1
-            EnemyType.CLASSIC_CRAB -> if (frame == 0) CRAB_0 else CRAB_1
-            EnemyType.CLASSIC_OCTOPUS -> if (frame == 0) OCTOPUS_0 else OCTOPUS_1
-            EnemyType.SCOUT -> if (frame == 0) OCTOPUS_0 else OCTOPUS_1
-            EnemyType.STRIKER -> if (frame == 0) CRAB_0 else CRAB_1
-            EnemyType.AEGIS -> if (frame == 0) SQUID_0 else SQUID_1
+            EnemyType.CLASSIC_SQUID -> if (frame == 0) VIPER_0 else VIPER_1
+            EnemyType.CLASSIC_CRAB -> if (frame == 0) MANTIS_0 else MANTIS_1
+            EnemyType.CLASSIC_OCTOPUS -> if (frame == 0) SENTINEL_0 else SENTINEL_1
+            EnemyType.SCOUT -> if (frame == 0) SENTINEL_0 else SENTINEL_1
+            EnemyType.STRIKER -> if (frame == 0) MANTIS_0 else MANTIS_1
+            EnemyType.AEGIS -> if (frame == 0) VIPER_0 else VIPER_1
             EnemyType.SPLITTER -> if (frame == 0) SPLITTER_0 else SPLITTER_1
             EnemyType.MINI_DRONE -> MINI_0
             EnemyType.WEAVER -> if (frame == 0) WEAVER_0 else WEAVER_1
@@ -348,59 +348,59 @@ class VectorSprites {
     ) {
         val hullColor = withAlpha(color, 255)
         val whiteCore = withAlpha(Color.WHITE, 235)
-        val baseW = 24f * scale
-        val topY = cy - 19f * scale
+        val wingSpan = 25f * scale
+        val topY = cy - 22f * scale
         val botY = cy + 16f * scale
 
-        // Subtle reflection pool underneath cannon
+        // Subtle reflection pool underneath fighter
         fillPaint.color = withAlpha(color, 56)
-        canvas.drawOval(cx - baseW * 1.25f, botY - 2f * scale, cx + baseW * 1.25f, botY + 9f * scale, fillPaint)
+        canvas.drawOval(cx - wingSpan * 1.2f, botY - 2f * scale, cx + wingSpan * 1.2f, botY + 9f * scale, fillPaint)
 
-        // Stepped armored 1978 silhouette (outer hull)
+        // Sleek angular Retro Delta Starfighter silhouette
         path.reset()
         path.moveTo(cx, topY)
-        path.lineTo(cx + 3.8f * scale, cy - 8f * scale)
-        path.lineTo(cx + 12f * scale, cy - 6f * scale)
-        path.lineTo(cx + 15f * scale, cy + 2f * scale)
-        path.lineTo(cx + baseW, cy + 4f * scale)
-        path.lineTo(cx + baseW, botY)
-        path.lineTo(cx - baseW, botY)
-        path.lineTo(cx - baseW, cy + 4f * scale)
-        path.lineTo(cx - 15f * scale, cy + 2f * scale)
-        path.lineTo(cx - 12f * scale, cy - 6f * scale)
-        path.lineTo(cx - 3.8f * scale, cy - 8f * scale)
+        path.lineTo(cx + 6.5f * scale, cy - 6f * scale)
+        path.lineTo(cx + 15f * scale, cy - 1f * scale)
+        path.lineTo(cx + 15f * scale, cy - 7f * scale)
+        path.lineTo(cx + wingSpan, cy + 7f * scale)
+        path.lineTo(cx + wingSpan * 0.88f, botY)
+        path.lineTo(cx + 9f * scale, cy + 10f * scale)
+        path.lineTo(cx, botY - 2f * scale)
+        path.lineTo(cx - 9f * scale, cy + 10f * scale)
+        path.lineTo(cx - wingSpan * 0.88f, botY)
+        path.lineTo(cx - wingSpan, cy + 7f * scale)
+        path.lineTo(cx - 15f * scale, cy - 7f * scale)
+        path.lineTo(cx - 15f * scale, cy - 1f * scale)
+        path.lineTo(cx - 6.5f * scale, cy - 6f * scale)
         path.close()
 
-        fillPaint.color = withAlpha(color, 71)
+        fillPaint.color = withAlpha(color, 74)
         canvas.drawPath(path, fillPaint)
-        glowPaint.color = withAlpha(color, 115)
+        glowPaint.color = withAlpha(color, 118)
         glowPaint.strokeWidth = 8.5f * scale
         canvas.drawPath(path, glowPaint)
         strokePaint.color = blendTowardWhite(hullColor, 0.35f)
         strokePaint.strokeWidth = 2.4f * scale
         canvas.drawPath(path, strokePaint)
 
-        // Illuminated inner armor core & canopy
+        // Illuminated delta fuselage & cockpit diamond
         path.reset()
-        path.moveTo(cx, cy - 11f * scale)
-        path.lineTo(cx + 8.5f * scale, cy + 2f * scale)
-        path.lineTo(cx + 14f * scale, cy + 12f * scale)
-        path.lineTo(cx - 14f * scale, cy + 12f * scale)
-        path.lineTo(cx - 8.5f * scale, cy + 2f * scale)
+        path.moveTo(cx, cy - 14f * scale)
+        path.lineTo(cx + 7.5f * scale, cy + 3f * scale)
+        path.lineTo(cx, cy + 11f * scale)
+        path.lineTo(cx - 7.5f * scale, cy + 3f * scale)
         path.close()
-        fillPaint.color = withAlpha(color, 148)
+        fillPaint.color = withAlpha(color, 155)
         canvas.drawPath(path, fillPaint)
 
         fillPaint.color = whiteCore
-        canvas.drawRoundRect(
-            cx - 2.2f * scale,
-            cy - 4f * scale,
-            cx + 2.2f * scale,
-            cy + 9f * scale,
-            1.5f * scale,
-            1.5f * scale,
-            fillPaint
-        )
+        path.reset()
+        path.moveTo(cx, cy - 8f * scale)
+        path.lineTo(cx + 3.2f * scale, cy + 1f * scale)
+        path.lineTo(cx, cy + 6f * scale)
+        path.lineTo(cx - 3.2f * scale, cy + 1f * scale)
+        path.close()
+        canvas.drawPath(path, fillPaint)
     }
 
     fun drawClassicMiniCannonIcon(
@@ -458,7 +458,7 @@ class VectorSprites {
         val color = explosion.colorArgb.toInt()
 
         if (explosion.isPlayer) {
-            val matrix = if (((time * 18f).toInt() % 2) == 0) CLASSIC_PLAYER_EXPLOSION_0 else CLASSIC_PLAYER_EXPLOSION_1
+            val matrix = if (((time * 18f).toInt() % 2) == 0) PLAYER_SHATTER_0 else PLAYER_SHATTER_1
             drawMicroVoxelMatrix(
                 canvas = canvas,
                 matrix = matrix,
@@ -481,12 +481,12 @@ class VectorSprites {
             canvas.drawCircle(cx, cy, (6f + 4f * progress) * scale, fillPaint)
         }
 
-        // Hybrid 1978 starburst rays expanding gently outward
+        // Voxel starburst rays expanding gently outward
         val rayScale = (1f + progress * 0.45f) * scale
         val baseCell = (if (explosion.isUfo) 4.0f else 3.2f) * rayScale
         drawClassicPixelMatrix(
             canvas = canvas,
-            matrix = CLASSIC_EXPLOSION,
+            matrix = VOXEL_EXPLOSION,
             cx = cx,
             cy = cy,
             cellPx = baseCell,
@@ -520,9 +520,9 @@ class VectorSprites {
             return
         }
         val matrix = when (kind) {
-            1 -> if (f == 0) SQUID_0 else SQUID_1
-            2 -> if (f == 0) CRAB_0 else CRAB_1
-            else -> if (f == 0) OCTOPUS_0 else OCTOPUS_1
+            1 -> if (f == 0) VIPER_0 else VIPER_1
+            2 -> if (f == 0) MANTIS_0 else MANTIS_1
+            else -> if (f == 0) SENTINEL_0 else SENTINEL_1
         }
         drawMicroVoxelMatrix(
             canvas = canvas,
@@ -546,9 +546,9 @@ class VectorSprites {
     ) {
         val f = frame % 2
         val matrix = when (kind % 3) {
-            0 -> if (f == 0) SQUID_0 else SQUID_1
-            1 -> if (f == 0) CRAB_0 else CRAB_1
-            else -> if (f == 0) OCTOPUS_0 else OCTOPUS_1
+            0 -> if (f == 0) VIPER_0 else VIPER_1
+            1 -> if (f == 0) MANTIS_0 else MANTIS_1
+            else -> if (f == 0) SENTINEL_0 else SENTINEL_1
         }
         drawClassicPixelMatrix(
             canvas = canvas,
@@ -857,8 +857,8 @@ class VectorSprites {
         hp: Int = 1,
         maxHp: Int = 1
     ) {
-        val rows = CLASSIC_UFO.size
-        val cols = CLASSIC_UFO[0].length
+        val rows = BONUS_CRUISER.size
+        val cols = BONUS_CRUISER[0].length
         val totalW = cols * cellPx
         val totalH = rows * cellPx
         val startX = cx - totalW * 0.5f
@@ -878,10 +878,10 @@ class VectorSprites {
             }
         }
 
-        // Cached static UFO hull (1 drawBitmap), followed by only the 4 animated golden windows
+        // Cached static cruiser hull (1 drawBitmap), followed by animated golden viewports
         drawMicroVoxelMatrix(
             canvas = canvas,
-            matrix = CLASSIC_UFO_HULL,
+            matrix = BONUS_CRUISER_HULL,
             cx = cx,
             cy = cy,
             cellPx = cellPx,
@@ -892,7 +892,7 @@ class VectorSprites {
         val pad = cellPx * 0.06f
         val corner = cellPx * 0.16f
         val winRow = 3
-        val rowStr = CLASSIC_UFO[winRow]
+        val rowStr = BONUS_CRUISER[winRow]
         val y0 = startY + winRow * cellPx
         for (c in 0 until cols) {
             if (rowStr[c] != 'W') continue
@@ -1092,7 +1092,7 @@ class VectorSprites {
         strokePaint.strokeWidth = 1.8f * scale
         canvas.drawLine(cx - hw * 0.56f, cy - hh * 0.32f, cx + hw * 0.56f, cy - hh * 0.32f, strokePaint)
 
-        // Space Invaders Squid micro-voxel crest in center
+        // Cyber Kraken diamond micro-voxel crest in center
         drawMicroVoxelMatrix(
             canvas = canvas,
             matrix = BOSS_CREST_KRAKEN,
@@ -1166,7 +1166,7 @@ class VectorSprites {
             canvas.drawCircle(cx + sign * (hw * 0.76f + pinch), cy + hh * 1.32f, 4f * scale, fillPaint)
         }
 
-        // Riveted Space Invaders Crab crest
+        // Riveted Iron Scorpion pincer crest
         drawMicroVoxelMatrix(
             canvas = canvas,
             matrix = BOSS_CREST_SCORPION,
@@ -1233,7 +1233,7 @@ class VectorSprites {
         canvas.drawLine(cx - hw * 0.82f, cy + 4f * scale, cx - 28f * scale, cy - 8f * scale, strokePaint)
         canvas.drawLine(cx + hw * 0.82f, cy + 4f * scale, cx + 28f * scale, cy - 8f * scale, strokePaint)
 
-        // Space Invaders voxel bridge crest
+        // Hydra Carrier triple-core bridge crest
         drawMicroVoxelMatrix(
             canvas = canvas,
             matrix = BOSS_CREST_HYDRA,
@@ -1310,7 +1310,7 @@ class VectorSprites {
         path.close()
         drawNeonHull(canvas, path, main, scale)
 
-        // Space Invaders Phantom voxel crest + singularity eye
+        // Quantum Phantom prism crest + singularity eye
         drawMicroVoxelMatrix(
             canvas = canvas,
             matrix = BOSS_CREST_PHANTOM,
@@ -1365,7 +1365,7 @@ class VectorSprites {
         canvas.drawLine(cx - hw * 0.86f, cy - hh * 0.15f, cx - hw * 0.42f, cy - hh * 0.38f, strokePaint)
         canvas.drawLine(cx + hw * 0.86f, cy - hh * 0.15f, cx + hw * 0.42f, cy - hh * 0.38f, strokePaint)
 
-        // Iconic Space Invaders Sovereign Boss voxel visage
+        // Sovereign Boss crowned voxel visage
         drawMicroVoxelMatrix(
             canvas = canvas,
             matrix = BOSS_CREST_OMEGA,
@@ -1472,124 +1472,114 @@ class VectorSprites {
             return Color.argb(a, Color.red(argb), Color.green(argb), Color.blue(argb))
         }
 
-        // Authentic 1978 Space Invaders pixel matrices (Squid 8x8, Crab 11x8, Octopus 12x8)
-        private val SQUID_0 = arrayOf(
-            "...##...",
-            "..####..",
-            ".######.",
-            "##E##E##",
-            "########",
-            "..#..#..",
-            ".#.##.#.",
-            "#.#..#.#"
+        // Original Void Vanguard sci-fi pixel matrices (Viper 9x8, Mantis 11x8, Sentinel 12x8)
+        private val VIPER_0 = arrayOf(
+            "....#....",
+            "...###...",
+            "..#####..",
+            ".#E###E#.",
+            "#########",
+            "#.##.##.#",
+            "#..#.#..#",
+            "...#.#..."
         )
-        private val SQUID_1 = arrayOf(
-            "...##...",
-            "..####..",
-            ".######.",
-            "##E##E##",
-            "########",
-            ".#.##.#.",
-            "#......#",
-            ".#....#."
+        private val VIPER_1 = arrayOf(
+            "....#....",
+            "...###...",
+            "..#####..",
+            ".#E###E#.",
+            "#########",
+            ".##.#.##.",
+            "#..###..#",
+            "#.......#"
         )
-        private val CRAB_0 = arrayOf(
-            "..#.....#..",
-            "...#...#...",
-            "..#######..",
-            ".##E###E##.",
-            "###########",
-            "#.#######.#",
-            "#.#.....#.#",
-            "...##.##..."
-        )
-        private val CRAB_1 = arrayOf(
-            "..#.....#..",
-            "#..#...#..#",
-            "#.#######.#",
-            "###E###E###",
-            "###########",
+        private val MANTIS_0 = arrayOf(
+            "#.........#",
+            "##..###..##",
+            "###.###.###",
             ".#########.",
-            "..#.....#..",
+            "..#E###E#..",
+            ".#########.",
+            "..#..#..#..",
             ".#.......#."
         )
-        private val OCTOPUS_0 = arrayOf(
-            "....####....",
-            ".##########.",
-            "############",
-            "###E####E###",
-            "############",
-            "...##..##...",
-            "..##.##.##..",
-            "##........##"
+        private val MANTIS_1 = arrayOf(
+            "....###....",
+            "..#######..",
+            ".#########.",
+            "###E###E###",
+            "#.#######.#",
+            "#..#####..#",
+            "#...#.#...#",
+            "....#.#...."
         )
-        private val OCTOPUS_1 = arrayOf(
-            "....####....",
+        private val SENTINEL_0 = arrayOf(
+            "#..######..#",
+            "##.######.##",
+            "############",
+            "##E######E##",
             ".##########.",
-            "############",
-            "###E####E###",
-            "############",
             "..###..###..",
-            ".##..##..##.",
-            "..##....##.."
+            "..##....##..",
+            ".###....###."
         )
-        private val CLASSIC_CANNON = arrayOf(
-            "......#......",
-            ".....###.....",
-            ".....###.....",
-            ".###########.",
-            "#############",
-            "#############",
-            "#############",
-            "#############"
+        private val SENTINEL_1 = arrayOf(
+            "...######...",
+            ".##########.",
+            "############",
+            "##E######E##",
+            "#.########.#",
+            "#..##..##..#",
+            "...##..##...",
+            "..#......#.."
         )
-        private val CLASSIC_UFO = arrayOf(
-            ".....######.....",
-            "...##########...",
-            "..############..",
-            ".##W##W##W##W##.",
-            "################",
-            "..###..##..###..",
-            "...#........#..."
+        private val BONUS_CRUISER = arrayOf(
+            "......####......",
+            "....########....",
+            ".##############.",
+            "##W##W####W##W##",
+            ".##############.",
+            "...####..####...",
+            "....##....##...."
         )
-        private val CLASSIC_UFO_HULL = arrayOf(
-            ".....######.....",
-            "...##########...",
-            "..############..",
-            ".##.##.##.##.##.",
-            "################",
-            "..###..##..###..",
-            "...#........#..."
+        private val BONUS_CRUISER_HULL = arrayOf(
+            "......####......",
+            "....########....",
+            ".##############.",
+            "##.##.####.##.##",
+            ".##############.",
+            "...####..####...",
+            "....##....##...."
         )
-        private val CLASSIC_EXPLOSION = arrayOf(
-            "....#...#....",
-            ".#...#.#...#.",
+        private val VOXEL_EXPLOSION = arrayOf(
             "..#.......#..",
-            "...#.....#...",
-            "##.........##",
-            "...#.....#...",
-            "..#..#.#..#..",
-            ".#..#...#..#."
+            "...##...##...",
+            "....#.#.#....",
+            "###..###..###",
+            "....#####....",
+            "...##.#.##...",
+            ".##.......##.",
+            "#...........#"
         )
-        private val CLASSIC_PLAYER_EXPLOSION_0 = arrayOf(
-            ".#....#...#....",
-            "...#....#...#..",
-            ".#..##.###.#...",
+        private val PLAYER_SHATTER_0 = arrayOf(
+            "#......#......#",
+            "...#..###..#...",
+            ".#...#####...#.",
+            "###..##.##..###",
             "..###########..",
-            "####.#####.####",
-            ".#############.",
-            "..###..#..###..",
-            "#...#.....#...#"
-        )
-        private val CLASSIC_PLAYER_EXPLOSION_1 = arrayOf(
-            "#...#....#....#",
-            "..#...#....#...",
-            "...#.###.##..#.",
-            ".#############.",
-            "..####.###.###.",
-            "###.#######.###",
+            "###..#####..###",
             ".#..##...##..#.",
-            "..#....#....#.."
+            "...#.......#..."
+        )
+        private val PLAYER_SHATTER_1 = arrayOf(
+            "..#.........#..",
+            "#...#..#..#...#",
+            "..#..#####..#..",
+            "..###########..",
+            "####..###..####",
+            "..###.###.###..",
+            "#...#.....#...#",
+            "..#.........#.."
         )
         private val SPLITTER_0 = arrayOf(
             "..###..###..",
@@ -1631,40 +1621,40 @@ class VectorSprites {
             "#.......#"
         )
         private val BOSS_CREST_KRAKEN = arrayOf(
-            "...##...",
-            "..####..",
-            ".######.",
-            "##E##E##",
-            "########",
-            "..#..#.."
+            "....#....",
+            "...###...",
+            "..#E#E#..",
+            ".#######.",
+            "#.##.##.#",
+            "...#.#..."
         )
         private val BOSS_CREST_SCORPION = arrayOf(
-            "..#.....#..",
-            "...#...#...",
-            "..#######..",
+            "#.........#",
+            "##..###..##",
             ".##E###E##.",
-            "###########"
+            "#.#######.#",
+            "...##.##..."
         )
         private val BOSS_CREST_HYDRA = arrayOf(
-            "....####....",
-            ".##########.",
-            "###E####E###",
-            "..###..###.."
+            "###..##..###",
+            ".###E##E###.",
+            "############",
+            "..##.##.##.."
         )
         private val BOSS_CREST_PHANTOM = arrayOf(
-            "...###...",
-            ".#######.",
-            "##E###E##",
-            ".#######.",
-            "...###..."
+            "....#....",
+            "..#####..",
+            ".#E###E#.",
+            "..#####..",
+            "....#...."
         )
         private val BOSS_CREST_OMEGA = arrayOf(
-            "..#...#...#..",
-            "..#########..",
+            "#.....#.....#",
+            "##...###...##",
             ".###########.",
-            "##E#######E##",
-            "#############",
-            "..###...###.."
+            "###E#####E###",
+            ".###########.",
+            "...##...##..."
         )
     }
 }

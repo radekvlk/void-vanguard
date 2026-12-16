@@ -89,6 +89,8 @@ class GameEngine(
     private var classicShotsFired = 0
     private var bonusLifeAwarded = false
     private var plungerColumnCursor = 0
+    private var campaignVictoryShown = false
+    val hasClearedCampaign: Boolean get() = campaignVictoryShown
 
     private val soundQueue = ArrayDeque<SoundEvent>(32)
     private val hapticQueue = ArrayDeque<HapticEvent>(16)
@@ -124,6 +126,7 @@ class GameEngine(
         classicShotsFired = 0
         bonusLifeAwarded = false
         plungerColumnCursor = 0
+        campaignVictoryShown = false
         beatStep = 0
         marchAnimFrame = 0
 
@@ -191,6 +194,19 @@ class GameEngine(
 
     fun advanceAfterSectorClear() {
         if (phase != GamePhase.SECTOR_CLEAR) return
+        sector += 1
+        waveInSector = 1
+        totalWave += 1
+        repairBunkersBetweenSectors()
+        spawnCurrentWave()
+        phase = GamePhase.PLAYING
+    }
+
+    fun continueIntoEndlessFromVictory() {
+        if (phase != GamePhase.VICTORY) return
+        // Campaign victory already banked runStarCores via onRunEnded; reset so subsequent Game Over
+        // only banks cores earned from Level 6+ without double-counting.
+        runStarCores = 0
         sector += 1
         waveInSector = 1
         totalWave += 1
@@ -862,7 +878,7 @@ class GameEngine(
                 emitSound(SoundEvent.PLAYER_HIT)
                 emitSound(SoundEvent.GAME_OVER)
                 emitHaptic(HapticEvent.PLAYER_HIT)
-                showBanner("EARTH INVADED!", 2.5f)
+                showBanner("DEFENSE LINE BREACHED!", 2.5f)
                 return
             }
         }
@@ -1960,7 +1976,8 @@ class GameEngine(
             waveTransitionTimer = 1.15f
             showBanner("WAVE $waveInSector CLEARED", 1.1f)
         } else {
-            if (mode == GameMode.CAMPAIGN && sector >= 5) {
+            if (mode == GameMode.CAMPAIGN && sector == 5 && !campaignVictoryShown) {
+                campaignVictoryShown = true
                 phase = GamePhase.VICTORY
             } else {
                 phase = GamePhase.SECTOR_CLEAR

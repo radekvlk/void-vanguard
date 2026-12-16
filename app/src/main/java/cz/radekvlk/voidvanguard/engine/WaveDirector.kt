@@ -74,7 +74,7 @@ object WaveDirector {
             number = 5,
             name = "OMEGA CITADEL",
             subtitle = "Sovereign Mothership Fleet",
-            bossName = "OMEGA INVADER",
+            bossName = "OMEGA OVERLORD",
             bossArchetype = BossArchetype.OMEGA_INVADER,
             baseMarchSpeed = 64f,
             baseFireInterval = 0.68f,
@@ -99,7 +99,10 @@ object WaveDirector {
             return buildClassicWave(totalWaveNumber, difficulty, nextId)
         }
         val sector = sectorFor(sectorNumber)
-        val endlessCycle = if (mode == GameMode.ENDLESS) ((totalWaveNumber - 1) / (5 * WAVES_PER_LEVEL)) else 0
+        val endlessCycle = maxOf(
+            if (mode == GameMode.ENDLESS) ((totalWaveNumber - 1) / (5 * WAVES_PER_LEVEL)) else 0,
+            ((sectorNumber - 1) / sectors.size).coerceAtLeast(0)
+        )
         val speedScale = (1f + (waveInSector - 1) * 0.08f + endlessCycle * 0.12f) * difficulty.enemySpeedMult
         val fireScale = ((1f - (waveInSector - 1) * 0.06f - endlessCycle * 0.06f).coerceAtLeast(0.52f)) * difficulty.enemyFireIntervalMult
 
@@ -211,8 +214,8 @@ object WaveDirector {
         return WaveSpawn(
             sector = SectorDefinition(
                 number = 1,
-                name = "SPACE INVADERS 1978",
-                subtitle = "Original 5x11 Arcade Formation",
+                name = "RETRO SECTOR",
+                subtitle = "Classic 5x11 Arcade Formation",
                 bossName = "",
                 bossArchetype = BossArchetype.CYBER_KRAKEN,
                 baseMarchSpeed = 40f,

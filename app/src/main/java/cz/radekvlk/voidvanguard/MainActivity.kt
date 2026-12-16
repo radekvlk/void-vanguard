@@ -44,7 +44,7 @@ import cz.radekvlk.voidvanguard.ui.CockpitGameScreen
 import cz.radekvlk.voidvanguard.ui.FreezeReportDialog
 import cz.radekvlk.voidvanguard.ui.HangarScreen
 import cz.radekvlk.voidvanguard.ui.LeaderboardScreen
-import cz.radekvlk.voidvanguard.ui.OtaUpdateDialog
+import cz.radekvlk.voidvanguard.ui.OtaUpdateHost
 import cz.radekvlk.voidvanguard.ui.SettingsOverlay
 import cz.radekvlk.voidvanguard.ui.TitleScreen
 import cz.radekvlk.voidvanguard.ui.rememberFoldLayoutInfo
@@ -273,7 +273,7 @@ class MainActivity : ComponentActivity() {
                         difficulty = profile.difficulty,
                         waveReached = if (gameEngine.mode == GameMode.CLASSIC_1978) gameEngine.totalWave else gameEngine.waveInSector,
                         sectorReached = gameEngine.sector,
-                        victory = gameEngine.phase == GamePhase.VICTORY,
+                        victory = gameEngine.phase == GamePhase.VICTORY || gameEngine.hasClearedCampaign,
                         timestampMs = now
                     )
                     if (LeaderboardLogic.qualifies(leaderboardEntries, gameEngine.mode, gameEngine.score)) {
@@ -327,7 +327,11 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenHangar = { screen = AppScreen.HANGAR },
                             onOpenSettings = { showSettings = true },
-                            onCheckUpdates = { showUpdateDialog = true }
+                            onCheckUpdates = if (BuildConfig.ENABLE_GITHUB_OTA) {
+                                { showUpdateDialog = true }
+                            } else {
+                                null
+                            }
                         )
                     }
                     AppScreen.HANGAR -> {
@@ -396,7 +400,18 @@ class MainActivity : ComponentActivity() {
                                 leaderboardInitialMode = gameEngine.mode
                                 screen = AppScreen.LEADERBOARD
                             },
-                            onRestartRun = { launchRun(lastMode, lastStartSector) },
+                            onContinueEndless = {
+                                hasSavedHighScore = false
+                                savedHighScoreId = null
+                                lastOnlineRank = null
+                            },
+                            onRestartRun = {
+                                if (gameEngine.mode == GameMode.CAMPAIGN && gameEngine.phase == GamePhase.VICTORY) {
+                                    launchRun(GameMode.CAMPAIGN, 1)
+                                } else {
+                                    launchRun(lastMode, lastStartSector)
+                                }
+                            },
                             onOpenHangar = { screen = AppScreen.HANGAR },
                             onExitToTitle = {
                                 audioEngine.stopUfoLoop()
@@ -421,9 +436,13 @@ class MainActivity : ComponentActivity() {
                     SettingsOverlay(
                         profile = profile,
                         onUpdateProfile = updateProfile,
-                        onCheckUpdates = {
-                            showSettings = false
-                            showUpdateDialog = true
+                        onCheckUpdates = if (BuildConfig.ENABLE_GITHUB_OTA) {
+                            {
+                                showSettings = false
+                                showUpdateDialog = true
+                            }
+                        } else {
+                            null
                         },
                         onOpenDiagnostics = {
                             showSettings = false
@@ -433,8 +452,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                if (showUpdateDialog) {
-                    OtaUpdateDialog(
+                if (BuildConfig.ENABLE_GITHUB_OTA && showUpdateDialog) {
+                    OtaUpdateHost(
                         profile = profile,
                         onDismiss = { showUpdateDialog = false }
                     )

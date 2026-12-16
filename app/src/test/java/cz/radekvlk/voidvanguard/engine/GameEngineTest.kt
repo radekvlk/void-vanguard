@@ -4,8 +4,10 @@ import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.model.PlayerProfile
+import cz.radekvlk.voidvanguard.model.VisualTheme
 import cz.radekvlk.voidvanguard.model.WeaponType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -434,5 +436,86 @@ class GameEngineTest {
         val verticalDrop = engine.enemies.minOf { it.homeY } - initialHomeY
         assertTrue("Formation homeY dropped too fast over 10s: $verticalDrop", verticalDrop < 60f)
         assertTrue("Enemy projectile count exceeded fair cap: $maxObservedEnemyProjectiles", maxObservedEnemyProjectiles <= 10)
+    }
+
+    @Test
+    fun `defeating level 5 boss triggers campaign victory and continueIntoEndlessFromVictory advances to level 6 keeping lives and score`() {
+        val engine = GameEngine(Random(30))
+        engine.startRun(GameMode.CAMPAIGN, 5, PlayerProfile(autoFireEnabled = false, difficulty = DifficultyLevel.EASY))
+        assertEquals(5, engine.player.lives)
+        engine.player.lives = 6
+
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        val omega = engine.boss!!
+        assertEquals(BossArchetype.OMEGA_INVADER, omega.archetype)
+        omega.turrets.forEach { it.hp = 0 }
+        omega.coreHp = 1
+        engine.projectiles += Projectile(
+            x = omega.x, y = omega.y, vx = 0f, vy = -10f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 2
+        )
+        engine.step(0.016f, PlayerInput())
+
+        assertEquals(GamePhase.VICTORY, engine.phase)
+        assertTrue(engine.hasClearedCampaign)
+        assertEquals(6, engine.player.lives)
+        val scoreAtVictory = engine.score
+        assertTrue(scoreAtVictory > 0)
+
+        engine.continueIntoEndlessFromVictory()
+        assertEquals(GamePhase.PLAYING, engine.phase)
+        assertEquals(6, engine.sector)
+        assertEquals(1, engine.waveInSector)
+        assertEquals(0, engine.runStarCores)
+        assertEquals(6, engine.player.lives)
+        assertEquals(scoreAtVictory, engine.score)
+
+        // Advancing through Level 6 boss should yield SECTOR_CLEAR, NOT repeat VICTORY
+        for (w in 1 until WaveDirector.WAVES_PER_LEVEL) {
+            engine.enemies.clear()
+            engine.step(0.016f, PlayerInput())
+            repeat(30) { engine.step(0.05f, PlayerInput()) }
+        }
+        val level6Boss = engine.boss!!
+        level6Boss.turrets.forEach { it.hp = 0 }
+        level6Boss.coreHp = 1
+        engine.projectiles += Projectile(
+            x = level6Boss.x, y = level6Boss.y, vx = 0f, vy = -10f,
+            fromPlayer = true, kind = ProjectileKind.PLAYER_PLASMA, damage = 2
+        )
+        engine.step(0.016f, PlayerInput())
+        assertEquals(GamePhase.SECTOR_CLEAR, engine.phase)
+    }
+
+    @Test
+    fun `user facing mode theme and sector labels contain no third party trademarks`() {
+        val forbidden = listOf("SPACE INVADERS", "1978", "INVADER")
+        for (mode in GameMode.entries) {
+            for (word in forbidden) {
+                assertFalse("${mode.title} leaked $word", mode.title.contains(word, ignoreCase = true))
+                assertFalse("${mode.shortTitle} leaked $word", mode.shortTitle.contains(word, ignoreCase = true))
+            }
+        }
+        for (theme in VisualTheme.entries) {
+            for (word in forbidden) {
+                assertFalse("${theme.displayName} leaked $word", theme.displayName.contains(word, ignoreCase = true))
+                assertFalse("${theme.shortName} leaked $word", theme.shortName.contains(word, ignoreCase = true))
+            }
+        }
+        for (sec in WaveDirector.sectors) {
+            for (word in forbidden) {
+                assertFalse("${sec.name} leaked $word", sec.name.contains(word, ignoreCase = true))
+                assertFalse("${sec.bossName} leaked $word", sec.bossName.contains(word, ignoreCase = true))
+            }
+        }
+        val retroWave = WaveDirector.buildWave(GameMode.CLASSIC_1978, 1, 1, 1) { 1 }
+        for (word in forbidden) {
+            assertFalse("Retro sector name leaked $word", retroWave.sector.name.contains(word, ignoreCase = true))
+            assertFalse("Retro sector subtitle leaked $word", retroWave.sector.subtitle.contains(word, ignoreCase = true))
+        }
     }
 }

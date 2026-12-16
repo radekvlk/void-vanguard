@@ -9,8 +9,8 @@ import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
- * Pure-Kotlin stereo procedural music synthesizer in D minor (harmonically locked to the
- * Space Invaders G-F-E-D bass motif) at 32 kHz, interleaved stereo 16-bit PCM.
+ * Pure-Kotlin stereo procedural music synthesizer in D minor at 32 kHz,
+ * interleaved stereo 16-bit PCM.
  *
  * Uses circular buffer writes and circular stereo delay/reverb so every track loops
  * seamlessly with zero boundary click or gap.

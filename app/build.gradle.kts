@@ -21,10 +21,23 @@ android {
         applicationId = "cz.radekvlk.voidvanguard"
         minSdk = 29
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.5.9"
+        versionCode = 19
+        versionName = "1.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("sideload") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "ENABLE_GITHUB_OTA", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_GITHUB_OTA", "false")
+        }
     }
 
     signingConfigs {
@@ -100,9 +113,13 @@ android {
         outputs.all {
             val output = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
             if (variant.buildType.name == "debug") {
-                output?.outputFileName = "VoidVanguard_v${defaultConfig.versionName}-debug.apk"
+                output?.outputFileName = "VoidVanguard_v${defaultConfig.versionName}-${variant.flavorName}-debug.apk"
             } else if (variant.buildType.name == "release") {
-                output?.outputFileName = "VoidVanguard_v${defaultConfig.versionName}.apk"
+                if (variant.flavorName == "sideload") {
+                    output?.outputFileName = "VoidVanguard_v${defaultConfig.versionName}.apk"
+                } else {
+                    output?.outputFileName = "VoidVanguard_v${defaultConfig.versionName}-${variant.flavorName}.apk"
+                }
             }
         }
     }

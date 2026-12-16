@@ -63,7 +63,7 @@ enum class DifficultyLevel(
 }
 
 enum class GameMode(val title: String, val shortTitle: String) {
-    CLASSIC_1978("CLASSIC 1978", "1978"),
+    CLASSIC_1978("RETRO ARCADE", "RETRO"),
     CAMPAIGN("SECTOR CAMPAIGN", "CAMPAIGN"),
     ENDLESS("ENDLESS ARCADE", "ENDLESS")
 }
@@ -81,8 +81,8 @@ enum class VisualTheme(
     val bossNeonArgb: Long
 ) {
     CLASSIC_1978(
-        displayName = "1978 Remastered",
-        shortName = "1978",
+        displayName = "Retro Neon",
+        shortName = "Retro",
         backgroundArgb = 0xFF000000L,
         panelArgb = 0xFF071118L,
         primaryNeonArgb = 0xFF38FF9CL,
@@ -105,7 +105,7 @@ enum class VisualTheme(
         bossNeonArgb = 0xFF9D4EDDL
     ),
     RETRO_EMERALD(
-        displayName = "Retro Emerald",
+        displayName = "Emerald Matrix",
         shortName = "Emerald",
         backgroundArgb = 0xFF000000L,
         panelArgb = 0xFF030D08L,

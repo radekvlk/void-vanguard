@@ -87,7 +87,7 @@ fun TitleScreen(
     onOpenLeaderboard: (GameMode) -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: (() -> Unit)? = null
 ) {
     val colors = profile.selectedTheme.toVoidColors()
     var selectedMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
@@ -262,7 +262,7 @@ private fun AmbientSpaceBackdrop(
             )
         }
 
-        // Faint ambient marching Space Invaders silhouettes in deep background
+        // Faint ambient marching Void Vanguard silhouettes in deep background
         val cellPx = (minOf(w, h) * 0.0042f).coerceIn(2.2f, 4.4f)
         val stepOffset = ((animTick % 8) - 4) * cellPx * 1.8f
         val frame = animTick % 2
@@ -323,7 +323,7 @@ private fun TitleLauncherColumn(
     onStartGame: () -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
-    onCheckUpdates: () -> Unit,
+    onCheckUpdates: (() -> Unit)?,
     onOpenPilotDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -334,7 +334,7 @@ private fun TitleLauncherColumn(
     ) {
         // Luminous Title + Pill Badge
         Text(
-            text = "SPACE\nINVADERS",
+            text = "VOID\nVANGUARD",
             color = Color(0xFFEAF7F1),
             fontSize = if (isWide) 38.sp else 32.sp,
             lineHeight = if (isWide) 38.sp else 32.sp,
@@ -359,7 +359,7 @@ private fun TitleLauncherColumn(
                 .padding(horizontal = 14.dp, vertical = 4.dp)
         ) {
             Text(
-                text = "1978 REMASTERED",
+                text = "NEON ARCADE EDITION",
                 color = colors.primary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -381,7 +381,7 @@ private fun TitleLauncherColumn(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "* SCORE ADVANCE TABLE *",
+                text = "* HOSTILE BOUNTY TABLE *",
                 color = Color(0xFFB7CCD9),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
@@ -394,7 +394,7 @@ private fun TitleLauncherColumn(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ScoreAdvanceTile(kind = 0, label = "? MYSTERY", spriteColor = 0xFFFF2A45.toInt(), textColor = Color(0xFFB7CCD9), frame = animFrame)
+                ScoreAdvanceTile(kind = 0, label = "? BONUS", spriteColor = 0xFFFF2A45.toInt(), textColor = Color(0xFFB7CCD9), frame = animFrame)
                 ScoreAdvanceTile(kind = 1, label = "30", spriteColor = 0xFF66F7FF.toInt(), textColor = Color.White, frame = animFrame)
                 ScoreAdvanceTile(kind = 2, label = "20", spriteColor = 0xFFF2F8FF.toInt(), textColor = Color.White, frame = animFrame)
                 ScoreAdvanceTile(kind = 3, label = "10", spriteColor = 0xFF38FF9C.toInt(), textColor = Color.White, frame = animFrame)
@@ -403,7 +403,7 @@ private fun TitleLauncherColumn(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Segmented Mode Selector: 1978 CLASSIC | CAMPAIGN | ENDLESS
+        // Segmented Mode Selector: RETRO ARCADE | CAMPAIGN | ENDLESS
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -416,7 +416,7 @@ private fun TitleLauncherColumn(
             for (mode in GameMode.entries) {
                 val active = mode == selectedMode
                 val label = when (mode) {
-                    GameMode.CLASSIC_1978 -> "1978 CLASSIC"
+                    GameMode.CLASSIC_1978 -> "RETRO ARCADE"
                     GameMode.CAMPAIGN -> "CAMPAIGN"
                     GameMode.ENDLESS -> "ENDLESS"
                 }
@@ -551,7 +551,7 @@ private fun TitleLauncherColumn(
 
         // Dominant Glowing Emerald-Mint Pill CTA Button
         val ctaLabel = when (selectedMode) {
-            GameMode.CLASSIC_1978 -> "▶  PLAY CLASSIC 1978"
+            GameMode.CLASSIC_1978 -> "▶  PLAY RETRO ARCADE"
             GameMode.CAMPAIGN -> "▶  PLAY CAMPAIGN L$selectedSector"
             GameMode.ENDLESS -> "▶  PLAY ENDLESS ARCADE"
         }
@@ -605,7 +605,11 @@ private fun TitleLauncherColumn(
         ) {
             UtilityGlassPill("HANGAR", onClick = onOpenHangar)
             UtilityGlassPill("SETTINGS", onClick = onOpenSettings)
-            UtilityGlassPill("v${BuildConfig.VERSION_NAME}", accent = Color(0xFFFFE066), onClick = onCheckUpdates)
+            if (onCheckUpdates != null) {
+                UtilityGlassPill("v${BuildConfig.VERSION_NAME}", accent = Color(0xFFFFE066), onClick = onCheckUpdates)
+            } else {
+                UtilityGlassPill("v${BuildConfig.VERSION_NAME}", accent = Color(0xFF8AA2B2), onClick = null)
+            }
         }
     }
 }
@@ -651,14 +655,14 @@ private fun ScoreAdvanceTile(
 private fun UtilityGlassPill(
     label: String,
     accent: Color = Color(0xFFD6E4F0),
-    onClick: () -> Unit
+    onClick: (() -> Unit)?
 ) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(Color(0x660B151D))
             .border(1.dp, Color(0x447AA0B8), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -838,7 +842,7 @@ private fun TitleLeaderboardCard(
             for (mode in GameMode.entries) {
                 val active = mode == activeTab
                 val tabLabel = when (mode) {
-                    GameMode.CLASSIC_1978 -> "1978"
+                    GameMode.CLASSIC_1978 -> "RETRO"
                     GameMode.CAMPAIGN -> "CAMPAIGN"
                     GameMode.ENDLESS -> "ENDLESS"
                 }

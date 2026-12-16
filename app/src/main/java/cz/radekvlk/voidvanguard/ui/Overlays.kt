@@ -80,6 +80,7 @@ fun GamePhaseOverlay(
     onOpenLeaderboard: () -> Unit,
     onResume: () -> Unit,
     onNextSector: () -> Unit,
+    onContinueEndless: () -> Unit = {},
     onRestart: () -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -95,7 +96,7 @@ fun GamePhaseOverlay(
         GamePhase.PAUSED -> {
             title = "SYSTEM PAUSED"
             subtitle = if (isClassic) {
-                "CLASSIC 1978 • WAVE ${hud.totalWave}"
+                "RETRO ARCADE • WAVE ${hud.totalWave}"
             } else {
                 "LEVEL ${hud.sector} • WAVE ${hud.waveInSector}/${hud.wavesPerLevel}"
             }
@@ -107,14 +108,14 @@ fun GamePhaseOverlay(
             accent = colors.shield
         }
         GamePhase.VICTORY -> {
-            title = "OMEGA INVADER DEFEATED"
-            subtitle = "ALL 5 LEVELS CONQUERED"
+            title = "VICTORY! MISSION COMPLETE"
+            subtitle = "OMEGA OVERLORD DESTROYED • ALL 5 LEVELS CLEARED"
             accent = colors.shield
         }
         GamePhase.GAME_OVER -> {
             title = if (isClassic) "GAME OVER" else "HULL BREACH"
             subtitle = if (isClassic) {
-                "CLASSIC 1978 • WAVE ${hud.totalWave}"
+                "RETRO ARCADE • WAVE ${hud.totalWave}"
             } else {
                 "LEVEL ${hud.sector} • WAVE ${hud.waveInSector}"
             }
@@ -426,8 +427,21 @@ fun GamePhaseOverlay(
                         NeonActionButton("EXIT TO COMMAND", colors.primary, onExitToTitle, Modifier.fillMaxWidth())
                     }
                     GamePhase.VICTORY, GamePhase.GAME_OVER -> {
+                        if (hud.phase == GamePhase.VICTORY) {
+                            NeonActionButton(
+                                label = "CONTINUE TO LEVEL 6+",
+                                accentColor = colors.shield,
+                                onClick = onContinueEndless,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
                         NeonActionButton(
-                            label = "PLAY AGAIN",
+                            label = if (hud.phase == GamePhase.VICTORY && hud.mode == GameMode.CAMPAIGN) {
+                                "NEW CAMPAIGN (LEVEL 1)"
+                            } else {
+                                "PLAY AGAIN"
+                            },
                             accentColor = colors.primary,
                             onClick = { ensureSavedThen(onRestart) },
                             modifier = Modifier.fillMaxWidth()
@@ -541,7 +555,7 @@ fun SettingsOverlay(
 
                 SettingToggleRow(
                     title = "Auto-Fire Weapons",
-                    subtitle = "Automatically fire while maneuvering (Fold 8 recommended)",
+                    subtitle = "Automatically fire while maneuvering",
                     checked = profile.autoFireEnabled,
                     colors = colors,
                     onCheckedChange = { onUpdateProfile(profile.copy(autoFireEnabled = it)) }
@@ -586,14 +600,14 @@ fun SettingsOverlay(
 
                 SettingToggleRow(
                     title = "Space Soundtrack",
-                    subtitle = "Melodic D-minor ambient & synthwave background music",
+                    subtitle = "Atmospheric menu ambient & cyber-techno combat music",
                     checked = profile.musicEnabled,
                     colors = colors,
                     onCheckedChange = { onUpdateProfile(profile.copy(musicEnabled = it)) }
                 )
 
                 SettingToggleRow(
-                    title = "Fold 8 Haptic Feedback",
+                    title = "Haptic Feedback",
                     subtitle = "Tactile composition feedback on fire, dash & explosions",
                     checked = profile.hapticsEnabled,
                     colors = colors,
@@ -784,9 +798,9 @@ fun FreezeReportDialog(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = if (isAutoCaptured) {
-                        "Minule došlo k záseku hlavního vlákna. Zkopíruj tento výpis a pošli ho pro okamžité opravení:"
+                        "A main-thread stall was detected during the previous session. Copy this report to help diagnose it:"
                     } else {
-                        "Historie pádů/zátuhů ze systému Android a poslední záznam watchdogu:"
+                        "Recent Android crash/stall diagnostics and last watchdog snapshot:"
                     },
                     color = colors.textMuted,
                     fontSize = 12.sp
