@@ -68,10 +68,10 @@ class MusicSynthesizerTest {
     }
 
     @Test
-    fun `action theme track synthesizes energetic seamless 25_6s stereo combat loop`() {
+    fun `action theme track synthesizes energetic seamless 28_8s stereo combat loop`() {
         val menu = MusicSynthesizer.synthMenuAmbientTrack()
         val action = MusicSynthesizer.synthActionThemeTrack()
-        assertValidStereoLoop("ACTION_THEME", action, 819_200)
+        assertValidStereoLoop("ACTION_THEME", action, 921_600)
         val menuRms = computeRms(menu)
         val actionRms = computeRms(action)
         assertTrue(

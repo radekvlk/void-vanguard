@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 enum class MusicTrack(val fileName: String, val baseVolume: Float) {
     MENU_AMBIENT("menu_ambient.pcm", 0.42f),
-    ACTION_THEME("action_theme.pcm", 0.38f)
+    ACTION_THEME("action_theme.pcm", 0.40f)
 }
 
 /**
@@ -20,8 +20,11 @@ enum class MusicTrack(val fileName: String, val baseVolume: Float) {
  */
 class BackgroundMusicPlayer(context: Context) {
 
-    private val legacyCacheDir = File(context.cacheDir, "void_bgm_v1")
-    private val cacheDir = File(context.cacheDir, "void_bgm_v2").apply { mkdirs() }
+    private val legacyCacheDirs = listOf(
+        File(context.cacheDir, "void_bgm_v1"),
+        File(context.cacheDir, "void_bgm_v2")
+    )
+    private val cacheDir = File(context.cacheDir, "void_bgm_v3").apply { mkdirs() }
     private val lock = Object()
     private val fileLock = Any()
     private val released = AtomicBoolean(false)
@@ -58,7 +61,9 @@ class BackgroundMusicPlayer(context: Context) {
         }
         Thread({
             runCatching {
-                if (legacyCacheDir.exists()) legacyCacheDir.deleteRecursively()
+                for (dir in legacyCacheDirs) {
+                    if (dir.exists()) dir.deleteRecursively()
+                }
                 if (!released.get()) {
                     loadOrSynthesizeTrack(MusicTrack.ACTION_THEME)
                 }

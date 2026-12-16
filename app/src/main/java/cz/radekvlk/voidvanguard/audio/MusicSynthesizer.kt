@@ -312,38 +312,53 @@ object MusicSynthesizer {
         return masterStereoToPcm(left, right, targetPeak = 0.76, drive = 1.20)
     }
 
-    private fun addGrittyBass(
+    private fun addGuitarPowerChord(
         left: DoubleArray,
         right: DoubleArray,
         startFrame: Int,
         durationFrames: Int,
-        midi: Int,
-        amp: Double
+        rootMidi: Int,
+        palmMuted: Boolean,
+        amp: Double,
+        pan: Double
     ) {
-        val freq = midiToHz(midi)
-        var p = 0.0
-        var lp = 0.0
-        val attackFrames = (SAMPLE_RATE * 0.003).toInt().coerceAtLeast(10)
-        addStereoNote(left, right, startFrame, durationFrames, pan = 0.0) { k, total ->
-            val t = k.toDouble() / total
-            val att = if (k < attackFrames) k.toDouble() / attackFrames else 1.0
-            val rel = if (t > 0.82) (1.0 - t) / 0.18 else 1.0
-            p += 2.0 * PI * freq / SAMPLE_RATE
-            val saw = sin(p) * 0.55 +
-                sin(2.0 * p) * 0.36 +
-                sin(3.0 * p) * 0.25 +
-                sin(4.0 * p) * 0.18 +
-                sin(5.0 * p) * 0.12 +
-                sin(6.0 * p) * 0.08
-            val driven = tanh(saw * 2.15)
-            // Keep 700-1400 Hz bite audible on phone speakers
-            val cut = (0.24 + 0.34 * exp(-5.0 * t)).coerceIn(0.18, 0.58)
-            lp += cut * (driven - lp)
-            lp * att * rel * exp(-1.2 * t) * amp
+        // Power chord: root + fifth (+7) + octave (+12)
+        val intervals = intArrayOf(0, 7, 12)
+        val attackFrames = (SAMPLE_RATE * 0.004).toInt().coerceAtLeast(10)
+        val voiceAmp = amp / 3.0
+        for (semi in intervals) {
+            val freq = midiToHz(rootMidi + semi)
+            var p1 = 0.0
+            var p2 = 0.0
+            var hpPrev = 0.0
+            var lp = 0.0
+            addStereoNote(left, right, startFrame, durationFrames, pan) { k, total ->
+                val sec = k.toDouble() / SAMPLE_RATE
+                val t = k.toDouble() / total
+                val att = if (k < attackFrames) k.toDouble() / attackFrames else 1.0
+                val decayEnv = if (palmMuted) exp(-sec * 24.0) else exp(-sec * 3.4) * (1.0 - t * t)
+                p1 += 2.0 * PI * freq / SAMPLE_RATE
+                p2 += 2.0 * PI * (freq * 1.0038) / SAMPLE_RATE
+
+                val raw = (sin(p1) * 0.56 + sin(2.0 * p1) * 0.34 + sin(3.0 * p1) * 0.24 + sin(4.0 * p1) * 0.16) +
+                    (sin(p2) * 0.44 + sin(2.0 * p2) * 0.26 + sin(3.0 * p2) * 0.16)
+                // Tube amp asymmetric distortion
+                val tube = tanh((raw + 0.12 * raw * raw) * (if (palmMuted) 2.2 else 2.4))
+                // Guitar cabinet bandpass (~200 - 2800 Hz)
+                val hp = tube - hpPrev * 0.94
+                hpPrev = tube
+                val cut = if (palmMuted) {
+                    (0.14 + 0.32 * exp(-sec * 35.0)).coerceIn(0.12, 0.46)
+                } else {
+                    (0.28 + 0.24 * exp(-sec * 6.0)).coerceIn(0.20, 0.52)
+                }
+                lp += cut * (hp - lp)
+                lp * att * decayEnv * voiceAmp
+            }
         }
     }
 
-    private fun addPowerStab(
+    private fun addEpicBrass(
         left: DoubleArray,
         right: DoubleArray,
         startFrame: Int,
@@ -351,28 +366,41 @@ object MusicSynthesizer {
         notes: IntArray,
         amp: Double
     ) {
-        val attackFrames = (SAMPLE_RATE * 0.008).toInt().coerceAtLeast(16)
+        // Cinematic brass swell ("BWAH!"): 3 detuned voices per note with 60ms brightness swell
+        val swellFrames = (SAMPLE_RATE * 0.065).toInt().coerceAtLeast(32)
+        val releaseFrames = (SAMPLE_RATE * 0.08).toInt().coerceAtMost(durationFrames / 3)
         val total = left.size
         val voiceAmp = amp / notes.size.coerceAtLeast(1)
+
         for ((nIdx, midi) in notes.withIndex()) {
             val freq = midiToHz(midi)
-            val pan = ((nIdx.toDouble() / (notes.size - 1).coerceAtLeast(1)) - 0.5) * 0.85
+            val pan = ((nIdx.toDouble() / (notes.size - 1).coerceAtLeast(1)) - 0.5) * 0.88
             val gainL = kotlin.math.sqrt(0.5 * (1.0 - pan))
             val gainR = kotlin.math.sqrt(0.5 * (1.0 + pan))
             var p1 = 0.0
             var p2 = 0.0
+            var p3 = 0.0
             var lp = 0.0
             for (k in 0 until durationFrames) {
                 val t = k.toDouble() / durationFrames
-                val att = if (k < attackFrames) k.toDouble() / attackFrames else 1.0
-                val env = att * exp(-3.8 * t) * (1.0 - t * t)
+                val swell = if (k < swellFrames) k.toDouble() / swellFrames else 1.0
+                val rel = if (k > durationFrames - releaseFrames && releaseFrames > 0) {
+                    (durationFrames - k).toDouble() / releaseFrames
+                } else {
+                    1.0
+                }
                 p1 += 2.0 * PI * freq / SAMPLE_RATE
-                p2 += 2.0 * PI * (freq * 1.0045) / SAMPLE_RATE
-                val raw = tanh((sin(p1) * 0.6 + sin(2.0 * p1) * 0.32 + sin(3.0 * p1) * 0.18 +
-                    sin(p2) * 0.5 + sin(2.0 * p2) * 0.25) * 1.6)
-                val cut = (0.16 + 0.38 * exp(-6.0 * t)).coerceIn(0.12, 0.55)
-                lp += cut * (raw - lp)
-                val s = lp * env * voiceAmp
+                p2 += 2.0 * PI * (freq * 1.0042) / SAMPLE_RATE
+                p3 += 2.0 * PI * (freq / 1.0042) / SAMPLE_RATE
+
+                val stack = (sin(p1) * 0.56 + sin(2.0 * p1) * 0.34 + sin(3.0 * p1) * 0.22 + sin(4.0 * p1) * 0.12) +
+                    (sin(p2) * 0.38 + sin(2.0 * p2) * 0.22) +
+                    (sin(p3) * 0.38 + sin(2.0 * p3) * 0.22)
+                val driven = tanh(stack * 1.55)
+                val cut = (0.09 + 0.38 * swell * (1.0 - 0.35 * t)).coerceIn(0.08, 0.48)
+                lp += cut * (driven - lp)
+
+                val s = lp * swell * rel * voiceAmp
                 val idx = ((startFrame + k) % total + total) % total
                 left[idx] += s * gainL
                 right[idx] += s * gainR
@@ -380,47 +408,25 @@ object MusicSynthesizer {
         }
     }
 
-    private fun addSharpArp(
+    private fun addHeroicLead(
         left: DoubleArray,
         right: DoubleArray,
         startFrame: Int,
         durationFrames: Int,
         midi: Int,
-        amp: Double,
-        pan: Double
+        slideFromMidi: Int? = null,
+        amp: Double = 0.30,
+        pan: Double = 0.06
     ) {
-        val freq = midiToHz(midi)
-        var p = 0.0
-        var lp = 0.0
-        val attackFrames = (SAMPLE_RATE * 0.002).toInt().coerceAtLeast(8)
-        addStereoNote(left, right, startFrame, durationFrames, pan) { k, total ->
-            val t = k.toDouble() / total
-            val att = if (k < attackFrames) k.toDouble() / attackFrames else 1.0
-            val env = att * exp(-5.2 * t) * (1.0 - t * t)
-            p += 2.0 * PI * freq / SAMPLE_RATE
-            val sqSaw = tanh((sin(p) * 0.72 + sin(2.0 * p) * 0.22 + sin(3.0 * p) * 0.34 + sin(5.0 * p) * 0.16) * 1.8)
-            val cut = (0.20 + 0.40 * exp(-6.5 * t)).coerceIn(0.16, 0.58)
-            lp += cut * (sqSaw - lp)
-            lp * env * amp
-        }
-    }
-
-    private fun addActionLead(
-        left: DoubleArray,
-        right: DoubleArray,
-        startFrame: Int,
-        durationFrames: Int,
-        midi: Int,
-        amp: Double,
-        pan: Double
-    ) {
-        val baseFreq = midiToHz(midi)
+        val targetFreq = midiToHz(midi)
+        val startFreq = if (slideFromMidi != null) midiToHz(slideFromMidi) else targetFreq
         var p1 = 0.0
         var p2 = 0.0
         var vibP = 0.0
         var lp = 0.0
-        val attackFrames = (SAMPLE_RATE * 0.006).toInt().coerceAtLeast(12)
-        val releaseFrames = (SAMPLE_RATE * 0.025).toInt().coerceAtMost(durationFrames / 3)
+        val attackFrames = (SAMPLE_RATE * 0.010).toInt().coerceAtLeast(16)
+        val releaseFrames = (SAMPLE_RATE * 0.045).toInt().coerceAtMost(durationFrames / 3)
+
         addStereoNote(left, right, startFrame, durationFrames, pan) { k, total ->
             val sec = k.toDouble() / SAMPLE_RATE
             val t = k.toDouble() / total
@@ -430,38 +436,69 @@ object MusicSynthesizer {
             } else {
                 1.0
             }
-            vibP += 2.0 * PI * 6.2 / SAMPLE_RATE
-            val vibDepth = if (sec > 0.09) ((sec - 0.09) * 4.0).coerceAtMost(1.0) * 0.006 else 0.0
-            val f = baseFreq * (1.0 + vibDepth * sin(vibP))
+            val slideProgress = (sec / 0.040).coerceIn(0.0, 1.0)
+            val curvedSlide = slideProgress * (2.0 - slideProgress)
+            val glideFreq = startFreq + (targetFreq - startFreq) * curvedSlide
+
+            vibP += 2.0 * PI * 5.8 / SAMPLE_RATE
+            val vibDepth = if (sec > 0.11) ((sec - 0.11) * 3.5).coerceAtMost(1.0) * 0.007 else 0.0
+            val f = glideFreq * (1.0 + vibDepth * sin(vibP))
             p1 += 2.0 * PI * f / SAMPLE_RATE
-            p2 += 2.0 * PI * (f * 1.005) / SAMPLE_RATE
-            val dual = (sin(p1) * 0.58 + sin(2.0 * p1) * 0.34 + sin(3.0 * p1) * 0.22 + sin(4.0 * p1) * 0.12) +
-                (sin(p2) * 0.45 + sin(2.0 * p2) * 0.26 + sin(3.0 * p2) * 0.14)
+            p2 += 2.0 * PI * (f * 1.0048) / SAMPLE_RATE
+
+            val dual = (sin(p1) * 0.56 + sin(2.0 * p1) * 0.34 + sin(3.0 * p1) * 0.22 + sin(4.0 * p1) * 0.12) +
+                (sin(p2) * 0.44 + sin(2.0 * p2) * 0.26 + sin(3.0 * p2) * 0.14)
             val driven = tanh(dual * 1.65)
-            val cut = (0.28 + 0.30 * exp(-4.0 * t)).coerceIn(0.22, 0.58)
+            val cut = (0.24 + 0.32 * exp(-3.5 * t)).coerceIn(0.20, 0.56)
             lp += cut * (driven - lp)
             lp * att * rel * amp
         }
     }
 
-    private fun addPunchyKick(left: DoubleArray, right: DoubleArray, startFrame: Int, amp: Double) {
-        val dur = (SAMPLE_RATE * 0.18).toInt()
+    private fun addRockBass(
+        left: DoubleArray,
+        right: DoubleArray,
+        startFrame: Int,
+        durationFrames: Int,
+        midi: Int,
+        amp: Double
+    ) {
+        val freq = midiToHz(midi)
+        var p = 0.0
+        var lp = 0.0
+        val attackFrames = (SAMPLE_RATE * 0.004).toInt().coerceAtLeast(12)
+        addStereoNote(left, right, startFrame, durationFrames, pan = 0.0) { k, total ->
+            val sec = k.toDouble() / SAMPLE_RATE
+            val t = k.toDouble() / total
+            val att = if (k < attackFrames) k.toDouble() / attackFrames else 1.0
+            val rel = if (t > 0.82) (1.0 - t) / 0.18 else 1.0
+            p += 2.0 * PI * freq / SAMPLE_RATE
+            val raw = sin(p) * 0.62 + sin(2.0 * p) * 0.38 + sin(3.0 * p) * 0.22 + sin(4.0 * p) * 0.12
+            val driven = tanh(raw * 1.85)
+            // Pick attack brightness decaying into warm mid-bass growl
+            val cut = (0.16 + 0.36 * exp(-sec * 16.0)).coerceIn(0.14, 0.52)
+            lp += cut * (driven - lp)
+            lp * att * rel * exp(-1.5 * t) * amp
+        }
+    }
+
+    private fun addRockKick(left: DoubleArray, right: DoubleArray, startFrame: Int, amp: Double) {
+        val dur = (SAMPLE_RATE * 0.20).toInt()
         var p = 0.0
         addStereoNote(left, right, startFrame, dur, pan = 0.0) { k, total ->
             val sec = k.toDouble() / SAMPLE_RATE
             val t = k.toDouble() / total
-            // Prominent 185 Hz -> 52 Hz beater punch for phone speakers
-            val f = 52.0 + 133.0 * exp(-sec * 52.0)
+            val f = 48.0 + 142.0 * exp(-sec * 50.0)
             p += 2.0 * PI * f / SAMPLE_RATE
             val att = if (k < 12) k / 12.0 else 1.0
-            val beaterClick = (sin(p * 3.0) * 0.5 + sin(p * 5.0) * 0.3) * exp(-sec * 180.0) * 0.45
-            val body = (sin(p) * 0.78 + sin(2.0 * p) * 0.26) * exp(-sec * 13.5)
-            tanh((body + beaterClick) * 1.45) * att * (1.0 - t * t) * amp
+            val beater = (sin(p * 3.0) * 0.5 + sin(p * 5.0) * 0.28) * exp(-sec * 175.0) * 0.45
+            val body = (sin(p) * 0.78 + sin(2.0 * p) * 0.26) * exp(-sec * 12.5)
+            tanh((body + beater) * 1.48) * att * (1.0 - t * t) * amp
         }
     }
 
-    private fun addGatedSnare(left: DoubleArray, right: DoubleArray, startFrame: Int, amp: Double, seed: Int) {
-        val dur = (SAMPLE_RATE * 0.14).toInt()
+    private fun addRockSnare(left: DoubleArray, right: DoubleArray, startFrame: Int, amp: Double, seed: Int) {
+        val dur = (SAMPLE_RATE * 0.17).toInt()
         val rng = Random(seed)
         var p = 0.0
         var lp = 0.0
@@ -470,17 +507,69 @@ object MusicSynthesizer {
             val sec = k.toDouble() / SAMPLE_RATE
             val t = k.toDouble() / total
             val att = if (k < 10) k / 10.0 else 1.0
-            val f = 140.0 + 130.0 * exp(-sec * 65.0)
+            val f = 148.0 + 135.0 * exp(-sec * 62.0)
             p += 2.0 * PI * f / SAMPLE_RATE
-            val crack = (sin(p) * 0.72 + sin(2.0 * p) * 0.30) * exp(-sec * 22.0) * 0.68
+            val shell = (sin(p) * 0.72 + sin(2.0 * p) * 0.30) * exp(-sec * 20.0) * 0.70
             val white = rng.nextDouble() * 2.0 - 1.0
-            lp += 0.58 * (white - lp)
-            val bpNoise = lp - prevLp * 0.42
+            lp += 0.56 * (white - lp)
+            val wires = (lp - prevLp * 0.40) * exp(-sec * 13.0) * 0.85
             prevLp = lp
-            // Gated sustain hold before crisp drop
-            val gateEnv = if (sec < 0.095) 1.0 else exp(-(sec - 0.095) * 45.0)
-            val noiseBurst = bpNoise * gateEnv * 0.82
-            tanh((crack + noiseBurst) * 1.35) * att * (1.0 - t * 0.35) * amp
+            tanh((shell + wires) * 1.38) * att * (1.0 - t * 0.30) * amp
+        }
+    }
+
+    private fun addTom(
+        left: DoubleArray,
+        right: DoubleArray,
+        startFrame: Int,
+        startHz: Double,
+        endHz: Double,
+        amp: Double,
+        pan: Double
+    ) {
+        val dur = (SAMPLE_RATE * 0.24).toInt()
+        var p = 0.0
+        addStereoNote(left, right, startFrame, dur, pan = pan) { k, total ->
+            val sec = k.toDouble() / SAMPLE_RATE
+            val t = k.toDouble() / total
+            val att = if (k < 14) k / 14.0 else 1.0
+            val f = endHz + (startHz - endHz) * exp(-sec * 24.0)
+            p += 2.0 * PI * f / SAMPLE_RATE
+            val body = (sin(p) * 0.74 + sin(2.0 * p) * 0.24 + sin(3.0 * p) * 0.10) * exp(-sec * 10.5)
+            tanh(body * 1.35) * att * (1.0 - t * t) * amp
+        }
+    }
+
+    private fun addCrashCymbal(
+        left: DoubleArray,
+        right: DoubleArray,
+        startFrame: Int,
+        amp: Double,
+        pan: Double,
+        seed: Int
+    ) {
+        val dur = (SAMPLE_RATE * 0.95).toInt()
+        val rng = Random(seed)
+        val modes = doubleArrayOf(587.0, 845.0, 1220.0, 1790.0, 2540.0, 3680.0)
+        val phases = DoubleArray(modes.size)
+        var prev1 = 0.0
+        var prev2 = 0.0
+        addStereoNote(left, right, startFrame, dur, pan = pan) { k, total ->
+            val sec = k.toDouble() / SAMPLE_RATE
+            val t = k.toDouble() / total
+            val att = if (k < 36) k / 36.0 else 1.0
+            var metal = 0.0
+            for (m in modes.indices) {
+                phases[m] += 2.0 * PI * modes[m] / SAMPLE_RATE
+                metal += sin(phases[m]) * (0.20 / (m + 1))
+            }
+            val white = rng.nextDouble() * 2.0 - 1.0
+            val hp1 = white - prev1 * 0.82
+            prev1 = white
+            val hp2 = hp1 - prev2 * 0.70
+            prev2 = hp1
+            val sizzle = (hp2 * 0.72 + metal * 0.45) * exp(-sec * 3.4)
+            sizzle * att * (1.0 - t * t) * amp
         }
     }
 
@@ -493,11 +582,11 @@ object MusicSynthesizer {
         open: Boolean,
         seed: Int
     ) {
-        val dur = (SAMPLE_RATE * (if (open) 0.11 else 0.036)).toInt()
+        val dur = (SAMPLE_RATE * (if (open) 0.13 else 0.038)).toInt()
         val rng = Random(seed)
         var prev = 0.0
         var prev2 = 0.0
-        val decay = if (open) 24.0 else 88.0
+        val decay = if (open) 20.0 else 84.0
         addStereoNote(left, right, startFrame, dur, pan = pan) { k, total ->
             val sec = k.toDouble() / SAMPLE_RATE
             val t = k.toDouble() / total
@@ -511,178 +600,273 @@ object MusicSynthesizer {
     }
 
     /**
-     * High-energy 150 BPM D-minor arcade space-combat soundtrack:
-     * 16 bars @ 150 BPM = exactly 25.6 seconds (819,200 stereo frames at 32 kHz).
+     * Cinematic sci-fi action-rock combat soundtrack:
+     * 16 bars @ 133.33 BPM = exactly 28.8 seconds (921,600 stereo frames at 32 kHz).
+     * Features syncopated distorted power-chord riffs, epic brass swells, gliding heroic leads,
+     * crash cymbals, syncopated rock drums, and tom fills across 4 distinct sections.
      */
     fun synthActionThemeTrack(): ShortArray {
-        val barFrames = SAMPLE_RATE * 16 / 10 // 1.6s per bar @ 150 BPM -> 51,200 frames
+        val barFrames = SAMPLE_RATE * 18 / 10 // 1.8s per bar @ 133.33 BPM -> 57,600 frames
         val bars = 16
-        val totalFrames = barFrames * bars // 819,200 frames = 25.6s
+        val totalFrames = barFrames * bars // 921,600 frames = 28.8s
         val left = DoubleArray(totalFrames)
         val right = DoubleArray(totalFrames)
 
-        // Dynamic 1-bar chord progression in D minor
-        val chords = arrayOf(
-            // Bars 0-3
+        val beatFrames = barFrames / 4       // 14,400 (0.45s)
+        val eighthFrames = barFrames / 8     // 7,200 (0.225s)
+        val sixteenthFrames = barFrames / 16 // 3,600 (0.1125s)
+
+        val sectionChords = arrayOf(
+            // Section 1: Engage!
             intArrayOf(50, 57, 62, 65), // Dm
             intArrayOf(50, 57, 62, 65), // Dm
             intArrayOf(46, 53, 58, 62), // Bb
-            intArrayOf(48, 55, 60, 64), // C
-            // Bars 4-7
-            intArrayOf(50, 57, 62, 65), // Dm
-            intArrayOf(41, 48, 53, 57), // F
-            intArrayOf(43, 50, 55, 58), // Gm
             intArrayOf(45, 52, 57, 61), // A7
-            // Bars 8-11 (Assault chorus)
+            // Section 2: Escalation & Brass Tension
+            intArrayOf(50, 57, 62, 65), // Dm
+            intArrayOf(48, 55, 60, 64), // C
+            intArrayOf(46, 53, 58, 62), // Bb
+            intArrayOf(45, 52, 57, 61), // A7
+            // Section 3: Full-Throttle Heroic Chorus
             intArrayOf(46, 53, 58, 62), // Bb
             intArrayOf(48, 55, 60, 64), // C
             intArrayOf(50, 57, 62, 65), // Dm
             intArrayOf(41, 48, 53, 57), // F
-            // Bars 12-15 (Climax & fill)
+            // Section 4: Climax & Turnaround
             intArrayOf(43, 50, 55, 58), // Gm
             intArrayOf(46, 53, 58, 62), // Bb
             intArrayOf(48, 55, 60, 64), // C
             intArrayOf(45, 52, 57, 61)  // A7
         )
         val bassRoots = intArrayOf(
-            38, 38, 34, 36,
-            38, 41, 43, 33,
+            38, 38, 34, 33,
+            38, 36, 34, 33,
             34, 36, 38, 41,
             43, 34, 36, 33
         )
 
-        val beatFrames = barFrames / 4       // 12,800 (0.4s)
-        val eighthFrames = barFrames / 8     // 6,400 (0.2s)
-        val sixteenthFrames = barFrames / 16 // 3,200 (0.1s)
+        fun doubleGuitar(barStart: Int, step16: Int, dur16: Int, root: Int, muted: Boolean, amp: Double) {
+            val start = barStart + step16 * sixteenthFrames
+            val dur = dur16 * sixteenthFrames
+            addGuitarPowerChord(left, right, start, dur, root, muted, amp, pan = -0.36)
+            addGuitarPowerChord(left, right, start, dur, root, muted, amp, pan = 0.36)
+        }
+
+        fun bassHit(barStart: Int, step16: Int, dur16: Int, midi: Int, amp: Double) {
+            addRockBass(left, right, barStart + step16 * sixteenthFrames, dur16 * sixteenthFrames, midi, amp)
+        }
 
         for (b in 0 until bars) {
             val barStart = b * barFrames
-            val chord = chords[b]
             val root = bassRoots[b]
-            val isFillBar = b == 3 || b == 7 || b == 11 || b == 15
-            val isChorus = b >= 8
+            val gRoot = root + 12
+            val chord = sectionChords[b]
+            val isSectionStart = b % 4 == 0
+            val isFillBar = b % 4 == 3
 
-            // 1. Tight rhythmic power-chord stabs (on beat 1 and syncopated "and" of beat 2 / beat 4)
-            addPowerStab(left, right, barStart, durationFrames = (beatFrames * 1.4).toInt(), notes = chord, amp = 0.24)
-            addPowerStab(left, right, barStart + 3 * eighthFrames, durationFrames = (beatFrames * 1.1).toInt(), notes = chord, amp = 0.18)
-            if (isChorus) {
-                addPowerStab(left, right, barStart + 6 * eighthFrames, durationFrames = (beatFrames * 0.9).toInt(), notes = chord, amp = 0.18)
+            // Crash cymbal on section downbeats (Bars 0, 4, 8, 12)
+            if (isSectionStart) {
+                addCrashCymbal(left, right, barStart, amp = 0.30, pan = -0.35, seed = 4100 + b)
+                addCrashCymbal(left, right, barStart, amp = 0.24, pan = 0.42, seed = 4200 + b)
             }
 
-            // 2. Relentless 16th-note galloping darksynth bassline with root / octave / fifth motion
-            for (step in 0 until 16) {
-                val interval = when {
-                    step % 4 == 2 -> 12
-                    step == 7 || step == 15 -> 7
-                    else -> 0
+            // 1. Syncopated guitar power-chord riffs & rhythmic rock bass
+            when (b) {
+                0 -> {
+                    // Syncopated chug + open slam with real rests
+                    doubleGuitar(barStart, 0, 3, gRoot, false, 0.38)
+                    doubleGuitar(barStart, 3, 2, gRoot, true, 0.34)
+                    doubleGuitar(barStart, 5, 1, gRoot, true, 0.32)
+                    doubleGuitar(barStart, 6, 3, gRoot, false, 0.40)
+                    doubleGuitar(barStart, 10, 2, gRoot, true, 0.34)
+                    doubleGuitar(barStart, 12, 2, gRoot, false, 0.38)
+                    doubleGuitar(barStart, 14, 2, gRoot, true, 0.32)
+                    for (s in intArrayOf(0, 3, 6, 10, 12, 14)) bassHit(barStart, s, 2, root, 0.40)
                 }
-                val isKickStep = step % 4 == 0
-                val duck = if (isKickStep) 0.68 else 1.0
-                val amp = (if (step % 4 == 0) 0.36 else 0.31) * duck
-                addGrittyBass(
-                    left,
-                    right,
-                    barStart + step * sixteenthFrames,
-                    durationFrames = (sixteenthFrames * 0.90).toInt(),
-                    midi = root + interval,
-                    amp = amp
-                )
+                1 -> {
+                    doubleGuitar(barStart, 0, 3, gRoot, false, 0.38)
+                    doubleGuitar(barStart, 3, 2, gRoot, true, 0.34)
+                    doubleGuitar(barStart, 6, 3, gRoot, false, 0.40)
+                    doubleGuitar(barStart, 10, 2, gRoot, true, 0.34)
+                    doubleGuitar(barStart, 12, 2, gRoot + 3, false, 0.42) // F5 jump
+                    doubleGuitar(barStart, 14, 2, gRoot + 2, false, 0.40) // E5 walkdown
+                    bassHit(barStart, 0, 3, root, 0.40)
+                    bassHit(barStart, 3, 2, root, 0.36)
+                    bassHit(barStart, 6, 3, root, 0.40)
+                    bassHit(barStart, 10, 2, root, 0.36)
+                    bassHit(barStart, 12, 2, root + 3, 0.42)
+                    bassHit(barStart, 14, 2, root + 2, 0.40)
+                }
+                2 -> {
+                    // Bb5 -> C5 punch
+                    doubleGuitar(barStart, 0, 3, 46, false, 0.40)
+                    doubleGuitar(barStart, 3, 2, 46, true, 0.34)
+                    doubleGuitar(barStart, 6, 2, 46, true, 0.34)
+                    doubleGuitar(barStart, 8, 3, 48, false, 0.42)
+                    doubleGuitar(barStart, 11, 2, 48, true, 0.34)
+                    doubleGuitar(barStart, 14, 2, 48, false, 0.38)
+                    for (s in intArrayOf(0, 3, 6)) bassHit(barStart, s, 2, 34, 0.40)
+                    for (s in intArrayOf(8, 11, 14)) bassHit(barStart, s, 2, 36, 0.42)
+                }
+                3 -> {
+                    // A5 -> C5 -> Dm turnaround
+                    doubleGuitar(barStart, 0, 3, 45, false, 0.40)
+                    doubleGuitar(barStart, 4, 2, 45, true, 0.34)
+                    doubleGuitar(barStart, 6, 2, 48, false, 0.40)
+                    doubleGuitar(barStart, 8, 4, 50, false, 0.42)
+                    doubleGuitar(barStart, 12, 2, 45, true, 0.36)
+                    bassHit(barStart, 0, 3, 33, 0.40)
+                    bassHit(barStart, 4, 2, 33, 0.36)
+                    bassHit(barStart, 6, 2, 36, 0.40)
+                    bassHit(barStart, 8, 4, 38, 0.42)
+                }
+                4, 5, 6 -> {
+                    // Section 2: Heavy half-bar & syncopated power chords + Epic Brass swells!
+                    doubleGuitar(barStart, 0, 4, gRoot, false, 0.40)
+                    doubleGuitar(barStart, 6, 2, gRoot, true, 0.35)
+                    doubleGuitar(barStart, 8, 4, gRoot, false, 0.42)
+                    doubleGuitar(barStart, 14, 2, gRoot, true, 0.36)
+                    addEpicBrass(left, right, barStart, beatFrames * 2, chord, amp = 0.32)
+                    addEpicBrass(left, right, barStart + 2 * beatFrames, (beatFrames * 1.8).toInt(), chord, amp = 0.28)
+                    for (s in intArrayOf(0, 3, 6, 8, 11, 14)) bassHit(barStart, s, 2, root, 0.40)
+                }
+                7 -> {
+                    // Tension escalation on A7 into Chorus!
+                    for (s in intArrayOf(0, 2, 4, 6, 8, 10, 12)) {
+                        doubleGuitar(barStart, s, 2, 45, s < 8, if (s >= 8) 0.42 else 0.35)
+                        bassHit(barStart, s, 2, 33, 0.40)
+                    }
+                    addEpicBrass(left, right, barStart, beatFrames * 3, chord, amp = 0.36)
+                }
+                8, 9, 10, 11 -> {
+                    // Section 3: Full-Throttle Heroic Chorus Anthem
+                    doubleGuitar(barStart, 0, 4, gRoot, false, 0.42)
+                    doubleGuitar(barStart, 4, 2, gRoot, true, 0.36)
+                    doubleGuitar(barStart, 6, 3, gRoot, false, 0.42)
+                    doubleGuitar(barStart, 10, 2, gRoot, true, 0.36)
+                    doubleGuitar(barStart, 12, 4, gRoot, false, 0.42)
+                    addEpicBrass(left, right, barStart, (beatFrames * 1.6).toInt(), chord, amp = 0.28)
+                    if (b == 10 || b == 11) {
+                        addEpicBrass(left, right, barStart + 2 * beatFrames, (beatFrames * 1.5).toInt(), chord, amp = 0.26)
+                    }
+                    for (s in intArrayOf(0, 3, 4, 6, 8, 10, 12, 14)) bassHit(barStart, s, 2, root, 0.42)
+                }
+                12, 13, 14 -> {
+                    // Section 4: Climax chord climb (Gm -> Bb -> C)
+                    doubleGuitar(barStart, 0, 3, gRoot, false, 0.42)
+                    doubleGuitar(barStart, 3, 3, gRoot, false, 0.40)
+                    doubleGuitar(barStart, 6, 2, gRoot, true, 0.36)
+                    doubleGuitar(barStart, 8, 4, gRoot, false, 0.42)
+                    doubleGuitar(barStart, 12, 2, gRoot, true, 0.36)
+                    doubleGuitar(barStart, 14, 2, gRoot, false, 0.40)
+                    addEpicBrass(left, right, barStart, beatFrames * 2, chord, amp = 0.32)
+                    for (s in intArrayOf(0, 3, 6, 8, 11, 14)) bassHit(barStart, s, 2, root, 0.42)
+                }
+                else -> {
+                    // Bar 15: Dramatic stop-time hits on A7 before tom roll turnaround
+                    doubleGuitar(barStart, 0, 3, 45, false, 0.44)
+                    doubleGuitar(barStart, 4, 3, 45, false, 0.44)
+                    doubleGuitar(barStart, 8, 3, 45, false, 0.44)
+                    addEpicBrass(left, right, barStart, beatFrames, chord, amp = 0.34)
+                    addEpicBrass(left, right, barStart + beatFrames, beatFrames, chord, amp = 0.34)
+                    addEpicBrass(left, right, barStart + 2 * beatFrames, (beatFrames * 0.9).toInt(), chord, amp = 0.36)
+                    for (s in intArrayOf(0, 4, 8)) bassHit(barStart, s, 3, 33, 0.44)
+                }
             }
 
-            // 3. Fast stereo 16th-note cyber-arcade arpeggio
-            for (step in 0 until 16) {
-                val note = chord[step % chord.size] + if (step % 8 >= 4) 12 else 0
-                val pan = if (step % 2 == 0) -0.48 else 0.48
-                addSharpArp(
-                    left,
-                    right,
-                    barStart + step * sixteenthFrames,
-                    durationFrames = (sixteenthFrames * 0.88).toInt(),
-                    midi = note,
-                    amp = if (isChorus) 0.19 else 0.15,
-                    pan = pan
-                )
+            // 2. Syncopated Action-Rock Drum Groove + Tom Fills
+            val kickSteps = when {
+                b == 15 -> intArrayOf(0, 4, 8)
+                b % 2 == 0 -> intArrayOf(0, 3, 6, 8, 10)
+                else -> intArrayOf(0, 3, 8, 10, 14)
+            }
+            for (ks in kickSteps) {
+                addRockKick(left, right, barStart + ks * sixteenthFrames, amp = 0.56)
             }
 
-            // 4. Driving 4-on-the-floor kick, loud gated snare & energetic hats + fills
-            for (beat in 0 until 4) {
-                addPunchyKick(left, right, barStart + beat * beatFrames, amp = 0.56)
-            }
             if (isFillBar) {
-                // Extra syncopated double-kick push & rapid snare fill on beat 4
-                addPunchyKick(left, right, barStart + 7 * eighthFrames, amp = 0.46)
-                addGatedSnare(left, right, barStart + beatFrames, amp = 0.46, seed = 900 + b * 4)
-                addGatedSnare(left, right, barStart + 3 * beatFrames, amp = 0.46, seed = 901 + b * 4)
-                addGatedSnare(left, right, barStart + 14 * sixteenthFrames, amp = 0.36, seed = 902 + b * 4)
-                addGatedSnare(left, right, barStart + 15 * sixteenthFrames, amp = 0.42, seed = 903 + b * 4)
+                if (b == 15) {
+                    // Big climax snare + descending tom roll launching into Bar 0 crash!
+                    addRockSnare(left, right, barStart + 11 * sixteenthFrames, amp = 0.46, seed = 950 + b)
+                    addTom(left, right, barStart + 12 * sixteenthFrames, 240.0, 130.0, amp = 0.46, pan = -0.35)
+                    addTom(left, right, barStart + 13 * sixteenthFrames, 185.0, 100.0, amp = 0.46, pan = 0.0)
+                    addTom(left, right, barStart + 14 * sixteenthFrames, 135.0, 72.0, amp = 0.48, pan = 0.35)
+                    addRockSnare(left, right, barStart + 15 * sixteenthFrames, amp = 0.50, seed = 990 + b)
+                } else {
+                    addRockSnare(left, right, barStart + beatFrames, amp = 0.48, seed = 910 + b)
+                    addRockSnare(left, right, barStart + 3 * beatFrames, amp = 0.48, seed = 920 + b)
+                    addTom(left, right, barStart + 13 * sixteenthFrames, 220.0, 120.0, amp = 0.42, pan = -0.25)
+                    addTom(left, right, barStart + 14 * sixteenthFrames, 170.0, 92.0, amp = 0.44, pan = 0.15)
+                    addRockSnare(left, right, barStart + 15 * sixteenthFrames, amp = 0.44, seed = 930 + b)
+                }
             } else {
-                addGatedSnare(left, right, barStart + beatFrames, amp = 0.46, seed = 900 + b * 4)
-                addGatedSnare(left, right, barStart + 3 * beatFrames, amp = 0.46, seed = 901 + b * 4)
+                addRockSnare(left, right, barStart + beatFrames, amp = 0.48, seed = 910 + b)
+                addRockSnare(left, right, barStart + 3 * beatFrames, amp = 0.48, seed = 920 + b)
+                if (b >= 8) {
+                    // Energetic ghost snare push before next bar
+                    addRockSnare(left, right, barStart + 15 * sixteenthFrames, amp = 0.24, seed = 940 + b)
+                }
             }
-            for (step in 0 until 16) {
-                val isOffbeat = step % 4 == 2
-                val hatAmp = if (isOffbeat) 0.14 else 0.085
-                val hatPan = if (step % 2 == 0) -0.32 else 0.32
-                addActionHiHat(
-                    left,
-                    right,
-                    barStart + step * sixteenthFrames,
-                    amp = hatAmp,
-                    pan = hatPan,
-                    open = isOffbeat,
-                    seed = 1400 + b * 16 + step
-                )
+
+            // Accented driving 8th hi-hat groove (with crisp open hats in Chorus/Climax)
+            if (b != 15) {
+                for (step8 in 0 until 8) {
+                    val isOffbeat = step8 % 2 == 1
+                    val hatAmp = if (isOffbeat) 0.13 else 0.09
+                    val open = isOffbeat && b >= 8
+                    addActionHiHat(
+                        left,
+                        right,
+                        barStart + step8 * eighthFrames,
+                        amp = hatAmp,
+                        pan = if (isOffbeat) 0.28 else -0.24,
+                        open = open,
+                        seed = 1500 + b * 8 + step8
+                    )
+                }
             }
         }
 
-        // 5. Catchy, syncopated 8th/16th-note heroic action lead riff (in 16th-note steps)
-        // Tuple: (bar, sixteenthOffset, durationSixteenths, midi)
-        val riff = arrayOf(
-            // Bars 0-3
-            intArrayOf(0, 0, 2, 74), intArrayOf(0, 2, 2, 74), intArrayOf(0, 4, 2, 77), intArrayOf(0, 6, 2, 79),
-            intArrayOf(0, 8, 4, 81), intArrayOf(0, 12, 2, 79), intArrayOf(0, 14, 2, 77),
-            intArrayOf(1, 0, 3, 76), intArrayOf(1, 3, 3, 74), intArrayOf(1, 6, 2, 72), intArrayOf(1, 8, 4, 74), intArrayOf(1, 12, 4, 69),
-            intArrayOf(2, 0, 2, 70), intArrayOf(2, 2, 2, 74), intArrayOf(2, 4, 2, 77), intArrayOf(2, 6, 2, 79),
-            intArrayOf(2, 8, 4, 82), intArrayOf(2, 12, 4, 81),
-            intArrayOf(3, 0, 3, 79), intArrayOf(3, 3, 3, 77), intArrayOf(3, 6, 2, 76), intArrayOf(3, 8, 4, 74), intArrayOf(3, 12, 4, 76),
-            // Bars 4-7
-            intArrayOf(4, 0, 2, 74), intArrayOf(4, 2, 2, 74), intArrayOf(4, 4, 2, 77), intArrayOf(4, 6, 2, 81),
-            intArrayOf(4, 8, 4, 86), intArrayOf(4, 12, 2, 84), intArrayOf(4, 14, 2, 81),
-            intArrayOf(5, 0, 3, 84), intArrayOf(5, 3, 3, 81), intArrayOf(5, 6, 2, 79), intArrayOf(5, 8, 4, 77), intArrayOf(5, 12, 4, 76),
-            intArrayOf(6, 0, 2, 74), intArrayOf(6, 2, 2, 77), intArrayOf(6, 4, 2, 79), intArrayOf(6, 6, 2, 82),
-            intArrayOf(6, 8, 4, 81), intArrayOf(6, 12, 4, 79),
-            intArrayOf(7, 0, 4, 76), intArrayOf(7, 4, 4, 79), intArrayOf(7, 8, 4, 76), intArrayOf(7, 12, 4, 73),
-            // Bars 8-11 (Assault chorus: octave soaring hook)
-            intArrayOf(8, 0, 2, 82), intArrayOf(8, 2, 2, 82), intArrayOf(8, 4, 2, 81), intArrayOf(8, 6, 2, 79),
-            intArrayOf(8, 8, 4, 82), intArrayOf(8, 12, 4, 86),
-            intArrayOf(9, 0, 2, 84), intArrayOf(9, 2, 2, 84), intArrayOf(9, 4, 2, 82), intArrayOf(9, 6, 2, 81),
-            intArrayOf(9, 8, 4, 79), intArrayOf(9, 12, 4, 84),
-            intArrayOf(10, 0, 2, 86), intArrayOf(10, 2, 2, 86), intArrayOf(10, 4, 2, 84), intArrayOf(10, 6, 2, 81),
-            intArrayOf(10, 8, 4, 86), intArrayOf(10, 12, 4, 81),
-            intArrayOf(11, 0, 3, 84), intArrayOf(11, 3, 3, 81), intArrayOf(11, 6, 2, 79), intArrayOf(11, 8, 4, 77), intArrayOf(11, 12, 4, 81),
-            // Bars 12-15 (Climax & resolution into Dm)
-            intArrayOf(12, 0, 2, 79), intArrayOf(12, 2, 2, 82), intArrayOf(12, 4, 2, 81), intArrayOf(12, 6, 2, 79),
-            intArrayOf(12, 8, 4, 77), intArrayOf(12, 12, 4, 74),
-            intArrayOf(13, 0, 2, 77), intArrayOf(13, 2, 2, 79), intArrayOf(13, 4, 2, 82), intArrayOf(13, 6, 2, 84),
-            intArrayOf(13, 8, 4, 86), intArrayOf(13, 12, 4, 82),
-            intArrayOf(14, 0, 3, 84), intArrayOf(14, 3, 3, 82), intArrayOf(14, 6, 2, 81), intArrayOf(14, 8, 4, 79), intArrayOf(14, 12, 4, 76),
-            intArrayOf(15, 0, 4, 77), intArrayOf(15, 4, 4, 76), intArrayOf(15, 8, 4, 74), intArrayOf(15, 12, 4, 73)
+        // 3. Expressive Heroic Lead Melody with pitch slides & breathing room (16th-note steps)
+        // [bar, step16, dur16, midi, slideFromMidi (-1 = none)]
+        val leadEvents = arrayOf(
+            // Section 1 hook (call & response with guitar chugs)
+            intArrayOf(0, 0, 4, 74, 72), intArrayOf(0, 6, 4, 81, 77), intArrayOf(0, 12, 3, 79, -1),
+            intArrayOf(1, 0, 5, 77, -1), intArrayOf(1, 6, 4, 76, -1), intArrayOf(1, 12, 4, 74, -1),
+            intArrayOf(2, 0, 6, 82, 79), intArrayOf(2, 8, 5, 81, -1), intArrayOf(2, 14, 2, 79, -1),
+            intArrayOf(3, 0, 6, 76, 74), intArrayOf(3, 8, 4, 74, -1),
+            // Section 2 tension melody (bars 4-7)
+            intArrayOf(4, 0, 6, 81, 77), intArrayOf(4, 8, 6, 86, 81),
+            intArrayOf(5, 0, 6, 84, -1), intArrayOf(5, 8, 6, 81, -1),
+            intArrayOf(6, 0, 6, 82, 79), intArrayOf(6, 8, 6, 79, -1),
+            intArrayOf(7, 0, 6, 76, -1), intArrayOf(7, 8, 4, 79, -1), intArrayOf(7, 12, 4, 73, -1),
+            // Section 3 full-throttle heroic chorus anthem (bars 8-11)
+            intArrayOf(8, 0, 3, 82, 79), intArrayOf(8, 3, 3, 82, -1), intArrayOf(8, 6, 4, 86, 82), intArrayOf(8, 12, 4, 84, -1),
+            intArrayOf(9, 0, 4, 84, -1), intArrayOf(9, 6, 4, 82, -1), intArrayOf(9, 12, 4, 84, 81),
+            intArrayOf(10, 0, 6, 86, 84), intArrayOf(10, 6, 4, 89, 86), intArrayOf(10, 12, 4, 86, -1),
+            intArrayOf(11, 0, 6, 84, -1), intArrayOf(11, 8, 6, 81, -1),
+            // Section 4 climax & turnaround (bars 12-15)
+            intArrayOf(12, 0, 4, 79, 77), intArrayOf(12, 6, 4, 82, 79), intArrayOf(12, 12, 4, 81, -1),
+            intArrayOf(13, 0, 4, 82, 79), intArrayOf(13, 6, 4, 86, 82), intArrayOf(13, 12, 4, 84, -1),
+            intArrayOf(14, 0, 6, 84, -1), intArrayOf(14, 8, 6, 88, 84),
+            intArrayOf(15, 0, 3, 86, 84), intArrayOf(15, 4, 3, 84, -1), intArrayOf(15, 8, 4, 81, -1)
         )
-        for (ev in riff) {
+        for (ev in leadEvents) {
             val start = ev[0] * barFrames + ev[1] * sixteenthFrames
             val dur = ev[2] * sixteenthFrames
             val midi = ev[3]
-            addActionLead(left, right, start, dur, midi, amp = 0.30, pan = 0.06)
+            val slideFrom = if (ev[4] >= 0) ev[4] else null
+            addHeroicLead(left, right, start, dur, midi, slideFromMidi = slideFrom, amp = 0.30, pan = 0.06)
         }
 
-        // Tight rhythmic 8th-note stereo delay (0.20s @ 150 BPM) + compact room reverb
+        // Tight studio slapback delay (0.225s = 8th note @ 133.33 BPM) + compact punchy room reverb
         applyCircularStereoSpace(
             left,
             right,
-            delayFrames = (SAMPLE_RATE * 0.20).toInt(),
-            delayWet = 0.16,
-            reverbWet = 0.14
+            delayFrames = (SAMPLE_RATE * 0.225).toInt(),
+            delayWet = 0.15,
+            reverbWet = 0.16
         )
-        return masterStereoToPcm(left, right, targetPeak = 0.84, drive = 1.38)
+        return masterStereoToPcm(left, right, targetPeak = 0.85, drive = 1.38)
     }
 }
