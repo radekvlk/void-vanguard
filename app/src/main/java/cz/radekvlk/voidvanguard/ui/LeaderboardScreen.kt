@@ -65,21 +65,26 @@ fun LeaderboardScreen(
     onlineStatus: OnlineSyncStatus,
     profile: PlayerProfile,
     initialMode: GameMode,
+    initialDifficulty: DifficultyLevel? = null,
     foldInfo: FoldLayoutInfo,
     onRefreshOnline: () -> Unit,
     onChangePilotName: (String) -> Unit,
-    onClearMode: (GameMode) -> Unit,
+    onClearMode: (GameMode, DifficultyLevel?) -> Unit,
     onBack: () -> Unit
 ) {
     val colors = profile.selectedTheme.toVoidColors()
     var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
+    var selectedDifficulty by remember(initialDifficulty) { mutableStateOf(initialDifficulty) }
     var showOnline by remember { mutableStateOf(true) }
-    var confirmClear by remember(selectedMode, showOnline) { mutableStateOf(false) }
+    var confirmClear by remember(selectedMode, selectedDifficulty, showOnline) { mutableStateOf(false) }
     var showPilotDialog by remember { mutableStateOf(false) }
 
-    val displayRows = remember(entries, onlineEntries, selectedMode, showOnline, currentPlayerId) {
+    val displayRows = remember(entries, onlineEntries, selectedMode, selectedDifficulty, showOnline, currentPlayerId) {
         if (showOnline) {
-            onlineEntries[selectedMode].orEmpty().take(25).map { e ->
+            val filtered = onlineEntries[selectedMode].orEmpty().let { list ->
+                if (selectedDifficulty == null) list else list.filter { it.difficulty == selectedDifficulty }
+            }
+            filtered.take(25).map { e ->
                 val isMine = e.playerId == currentPlayerId
                 HallOfFameRow(
                     pilotName = if (isMine) "${e.pilotName} (YOU)" else e.pilotName,
@@ -93,7 +98,7 @@ fun LeaderboardScreen(
                 )
             }
         } else {
-            LeaderboardLogic.entriesForMode(entries, selectedMode).map { e ->
+            LeaderboardLogic.entriesForMode(entries, selectedMode, selectedDifficulty).map { e ->
                 HallOfFameRow(
                     pilotName = e.pilotName,
                     score = e.score,
@@ -143,8 +148,9 @@ fun LeaderboardScreen(
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 1.6.sp
                         )
+                        val diffSuffix = selectedDifficulty?.displayName ?: "ALL"
                         Text(
-                            text = if (showOnline) "SHARED ONLINE • TOP 25" else "MY LOCAL • TOP 10 PER MODE",
+                            text = if (showOnline) "SHARED ONLINE • $diffSuffix TOP 25" else "MY LOCAL • $diffSuffix TOP ${LeaderboardLogic.MAX_ENTRIES_PER_MODE}",
                             color = colors.textMuted,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace
@@ -174,7 +180,7 @@ fun LeaderboardScreen(
                                 label = "CONFIRM CLEAR",
                                 accentColor = colors.danger,
                                 onClick = {
-                                    onClearMode(selectedMode)
+                                    onClearMode(selectedMode, selectedDifficulty)
                                     confirmClear = false
                                 },
                                 fontSize = 11.sp,
@@ -325,7 +331,17 @@ fun LeaderboardScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        DifficultyFilterBar(
+            selected = selectedDifficulty,
+            onSelect = {
+                selectedDifficulty = it
+                confirmClear = false
+            }
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Main Leaderboard Panel
         NeonPanel(
@@ -423,8 +439,9 @@ fun LeaderboardScreen(
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(8.dp))
+                            val diffSubtitle = selectedDifficulty?.let { " (${it.displayName})" } ?: ""
                             Text(
-                                text = "PLAY ${selectedMode.title} TO CLAIM #1",
+                                text = "PLAY ${selectedMode.title}$diffSubtitle TO CLAIM #1",
                                 color = colors.textMuted,
                                 fontSize = 12.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -565,8 +582,13 @@ fun LeaderboardScreen(
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
+                        val localCountLabel = if (selectedDifficulty == null) {
+                            "${displayRows.size} RECORDS"
+                        } else {
+                            "${displayRows.size} / ${LeaderboardLogic.MAX_ENTRIES_PER_MODE}"
+                        }
                         Text(
-                            text = if (showOnline) "${displayRows.size} PILOTS" else "${displayRows.size} / ${LeaderboardLogic.MAX_ENTRIES_PER_MODE}",
+                            text = if (showOnline) "${displayRows.size} PILOTS" else localCountLabel,
                             color = colors.textMuted,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace

@@ -259,4 +259,58 @@ class LeaderboardLogicTest {
         )
         assertEquals(8, updated.highestUnlockedSector)
     }
+
+    @Test
+    fun `easy and hard entries are isolated per difficulty so easy runs never evict hard records`() {
+        var list = emptyList<HighScoreEntry>()
+        for (i in 1..10) {
+            list = LeaderboardLogic.insertEntry(
+                list,
+                HighScoreEntry(
+                    id = i.toLong(),
+                    pilotName = "EASY$i",
+                    score = i * 100_000,
+                    mode = GameMode.CAMPAIGN,
+                    difficulty = DifficultyLevel.EASY,
+                    waveReached = 4,
+                    sectorReached = 5,
+                    timestampMs = i.toLong()
+                )
+            )
+        }
+        list = LeaderboardLogic.insertEntry(
+            list,
+            HighScoreEntry(
+                id = 500L,
+                pilotName = "BOB",
+                score = 45_000,
+                mode = GameMode.CAMPAIGN,
+                difficulty = DifficultyLevel.HARD,
+                waveReached = 2,
+                sectorReached = 2,
+                timestampMs = 500L
+            )
+        )
+
+        val easyEntries = LeaderboardLogic.entriesForMode(list, GameMode.CAMPAIGN, DifficultyLevel.EASY)
+        val hardEntries = LeaderboardLogic.entriesForMode(list, GameMode.CAMPAIGN, DifficultyLevel.HARD)
+        val allEntries = LeaderboardLogic.entriesForMode(list, GameMode.CAMPAIGN)
+
+        assertEquals(10, easyEntries.size)
+        assertEquals(1, hardEntries.size)
+        assertEquals(45_000, hardEntries.first().score)
+        assertEquals(11, allEntries.size)
+
+        assertTrue(LeaderboardLogic.qualifies(list, GameMode.CAMPAIGN, 50_000, DifficultyLevel.HARD))
+        assertEquals(1, LeaderboardLogic.predictedRank(list, GameMode.CAMPAIGN, 50_000, DifficultyLevel.HARD))
+        assertTrue(LeaderboardLogic.isNewTopRecord(list, GameMode.CAMPAIGN, 50_000, DifficultyLevel.HARD))
+        assertFalse(LeaderboardLogic.isNewTopRecord(list, GameMode.CAMPAIGN, 50_000, DifficultyLevel.EASY))
+
+        val restored = LeaderboardLogic.deserialize(LeaderboardLogic.serialize(list))
+        assertEquals(1, LeaderboardLogic.entriesForMode(restored, GameMode.CAMPAIGN, DifficultyLevel.HARD).size)
+
+        val clearedHard = LeaderboardLogic.clearMode(restored, GameMode.CAMPAIGN, DifficultyLevel.HARD)
+        assertTrue(LeaderboardLogic.entriesForMode(clearedHard, GameMode.CAMPAIGN, DifficultyLevel.HARD).isEmpty())
+        assertEquals(10, LeaderboardLogic.entriesForMode(clearedHard, GameMode.CAMPAIGN, DifficultyLevel.EASY).size)
+    }
 }

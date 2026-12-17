@@ -98,7 +98,8 @@ class GameEngine(
     fun startRun(
         selectedMode: GameMode,
         startSector: Int,
-        playerProfile: PlayerProfile
+        playerProfile: PlayerProfile,
+        bestScoreOverride: Int? = null
     ) {
         profile = playerProfile
         mode = selectedMode
@@ -106,7 +107,7 @@ class GameEngine(
         waveInSector = 1
         totalWave = 1
         score = 0
-        bestScoreAtRunStart = when (selectedMode) {
+        bestScoreAtRunStart = bestScoreOverride ?: when (selectedMode) {
             GameMode.CLASSIC_1978 -> playerProfile.classicBestScore
             GameMode.CAMPAIGN -> playerProfile.campaignBestScore
             GameMode.ENDLESS -> playerProfile.endlessBestScore

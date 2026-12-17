@@ -342,4 +342,84 @@ class OnlineLeaderboardClientTest {
         assertEquals(215_000, toSync.first { it.mode == GameMode.CAMPAIGN }.score)
         assertEquals(4_500, toSync.first { it.mode == GameMode.ENDLESS }.score)
     }
+
+    @Test
+    fun `mergeOptimisticEntry and findHigherLocalEntriesToSync keep separate records per difficulty`() {
+        val myId = "player-me-123456"
+        val initial = OnlineLeaderboardSnapshot(
+            entriesByMode = mapOf(
+                GameMode.CAMPAIGN to listOf(
+                    OnlineScoreEntry(
+                        playerId = myId,
+                        pilotName = "BOB",
+                        score = 2_205_830,
+                        mode = GameMode.CAMPAIGN,
+                        difficulty = DifficultyLevel.EASY,
+                        waveReached = 4,
+                        sectorReached = 7,
+                        victory = true,
+                        timestampMs = 1000L
+                    )
+                )
+            )
+        )
+
+        val hardRun = HighScoreEntry(
+            id = 2000L,
+            pilotName = "bob-2",
+            score = 185_000,
+            mode = GameMode.CAMPAIGN,
+            difficulty = DifficultyLevel.HARD,
+            waveReached = 3,
+            sectorReached = 3,
+            victory = false,
+            timestampMs = 2000L
+        )
+        val merged = OnlineLeaderboardProtocol.mergeOptimisticEntry(initial, myId, hardRun)
+        val campaignAll = merged.entriesFor(GameMode.CAMPAIGN)
+        assertEquals(2, campaignAll.size)
+
+        val easyOnly = merged.entriesFor(GameMode.CAMPAIGN, DifficultyLevel.EASY)
+        val hardOnly = merged.entriesFor(GameMode.CAMPAIGN, DifficultyLevel.HARD)
+        assertEquals(1, easyOnly.size)
+        assertEquals(2_205_830, easyOnly.first().score)
+        assertEquals("BOB-2", easyOnly.first().pilotName)
+        assertEquals(1, hardOnly.size)
+        assertEquals(185_000, hardOnly.first().score)
+        assertEquals("BOB-2", hardOnly.first().pilotName)
+
+        val localEntries = listOf(
+            HighScoreEntry(
+                id = 100L,
+                pilotName = "BOB",
+                score = 2_205_830,
+                mode = GameMode.CAMPAIGN,
+                difficulty = DifficultyLevel.EASY,
+                waveReached = 4,
+                sectorReached = 7,
+                victory = true,
+                timestampMs = 1000L
+            ),
+            HighScoreEntry(
+                id = 200L,
+                pilotName = "BOB",
+                score = 185_000,
+                mode = GameMode.CAMPAIGN,
+                difficulty = DifficultyLevel.HARD,
+                waveReached = 3,
+                sectorReached = 3,
+                victory = false,
+                timestampMs = 2000L
+            )
+        )
+        val toSync = OnlineLeaderboardProtocol.findHigherLocalEntriesToSync(
+            localEntries = localEntries,
+            serverSnapshot = initial,
+            playerId = myId,
+            pilotName = "BOB"
+        )
+        assertEquals(1, toSync.size)
+        assertEquals(DifficultyLevel.HARD, toSync.single().difficulty)
+        assertEquals(185_000, toSync.single().score)
+    }
 }

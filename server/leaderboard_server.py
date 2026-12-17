@@ -24,8 +24,8 @@ VALID_MODES = ("CLASSIC_1978", "CAMPAIGN", "ENDLESS")
 VALID_DIFFICULTIES = ("EASY", "NORMAL", "HARD")
 PLAYER_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 MAX_BODY_BYTES = 16 * 1024
-DEFAULT_LIMIT = 50
-MAX_LIMIT = 100
+DEFAULT_LIMIT = 150
+MAX_LIMIT = 300
 RATE_WINDOW_SEC = 60.0
 RATE_MAX_WRITES = 30
 
@@ -61,14 +61,77 @@ def init_db(conn: sqlite3.Connection) -> None:
             victory INTEGER NOT NULL DEFAULT 0,
             timestamp_ms INTEGER NOT NULL,
             updated_at_ms INTEGER NOT NULL,
-            PRIMARY KEY (player_id, mode)
+            PRIMARY KEY (player_id, mode, difficulty)
         );
         """
     )
+
+    table_info = conn.execute("PRAGMA table_info(scores)").fetchall()
+    pk_pairs = []
+    for row in table_info:
+        col_name = row["name"] if isinstance(row, sqlite3.Row) else row[1]
+        pk_ord = int(row["pk"] if isinstance(row, sqlite3.Row) else row[5])
+        if pk_ord > 0:
+            pk_pairs.append((pk_ord, col_name))
+    pk_cols = [col_name for _, col_name in sorted(pk_pairs)]
+
+    if pk_cols != ["player_id", "mode", "difficulty"]:
+        with conn:
+            conn.execute("DROP INDEX IF EXISTS idx_scores_rank;")
+            conn.execute("DROP INDEX IF EXISTS idx_scores_rank_diff;")
+            conn.execute("ALTER TABLE scores RENAME TO scores_legacy;")
+            conn.execute(
+                """
+                CREATE TABLE scores (
+                    player_id TEXT NOT NULL,
+                    mode TEXT NOT NULL,
+                    pilot_name TEXT NOT NULL,
+                    score INTEGER NOT NULL,
+                    difficulty TEXT NOT NULL,
+                    wave_reached INTEGER NOT NULL,
+                    sector_reached INTEGER NOT NULL,
+                    victory INTEGER NOT NULL DEFAULT 0,
+                    timestamp_ms INTEGER NOT NULL,
+                    updated_at_ms INTEGER NOT NULL,
+                    PRIMARY KEY (player_id, mode, difficulty)
+                );
+                """
+            )
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO scores (
+                    player_id, mode, pilot_name, score, difficulty,
+                    wave_reached, sector_reached, victory, timestamp_ms, updated_at_ms
+                )
+                SELECT
+                    player_id,
+                    mode,
+                    pilot_name,
+                    score,
+                    CASE
+                        WHEN difficulty IN ('EASY', 'NORMAL', 'HARD') THEN difficulty
+                        ELSE 'NORMAL'
+                    END,
+                    wave_reached,
+                    sector_reached,
+                    victory,
+                    timestamp_ms,
+                    updated_at_ms
+                FROM scores_legacy;
+                """
+            )
+            conn.execute("DROP TABLE scores_legacy;")
+
     conn.execute(
         """
         CREATE INDEX IF NOT EXISTS idx_scores_rank
             ON scores (mode, score DESC, wave_reached DESC, timestamp_ms ASC);
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_scores_rank_diff
+            ON scores (mode, difficulty, score DESC, wave_reached DESC, timestamp_ms ASC);
         """
     )
     conn.commit()
@@ -85,22 +148,40 @@ with _db_lock:
     init_db(_conn)
 
 
-def query_scores_by_mode(mode_filter: str | None = None, limit: int = DEFAULT_LIMIT) -> dict[str, list[dict]]:
+def query_scores_by_mode(
+    mode_filter: str | None = None,
+    limit: int = DEFAULT_LIMIT,
+    difficulty_filter: str | None = None,
+) -> dict[str, list[dict]]:
     modes = (mode_filter,) if mode_filter in VALID_MODES else VALID_MODES
+    has_diff = difficulty_filter in VALID_DIFFICULTIES
     result: dict[str, list[dict]] = {}
     with _db_lock:
         for mode in modes:
-            rows = _conn.execute(
-                """
-                SELECT player_id, pilot_name, score, mode, difficulty,
-                       wave_reached, sector_reached, victory, timestamp_ms
-                FROM scores
-                WHERE mode = ? AND score > 0
-                ORDER BY score DESC, wave_reached DESC, timestamp_ms ASC
-                LIMIT ?
-                """,
-                (mode, limit),
-            ).fetchall()
+            if has_diff:
+                rows = _conn.execute(
+                    """
+                    SELECT player_id, pilot_name, score, mode, difficulty,
+                           wave_reached, sector_reached, victory, timestamp_ms
+                    FROM scores
+                    WHERE mode = ? AND difficulty = ? AND score > 0
+                    ORDER BY score DESC, wave_reached DESC, timestamp_ms ASC
+                    LIMIT ?
+                    """,
+                    (mode, difficulty_filter, limit),
+                ).fetchall()
+            else:
+                rows = _conn.execute(
+                    """
+                    SELECT player_id, pilot_name, score, mode, difficulty,
+                           wave_reached, sector_reached, victory, timestamp_ms
+                    FROM scores
+                    WHERE mode = ? AND score > 0
+                    ORDER BY score DESC, wave_reached DESC, timestamp_ms ASC
+                    LIMIT ?
+                    """,
+                    (mode, limit),
+                ).fetchall()
             result[mode] = [
                 {
                     "playerId": row["player_id"],
@@ -118,15 +199,15 @@ def query_scores_by_mode(mode_filter: str | None = None, limit: int = DEFAULT_LI
     return result
 
 
-def compute_rank_locked(player_id: str, mode: str) -> int | None:
+def compute_rank_locked(player_id: str, mode: str, difficulty: str) -> int | None:
     rows = _conn.execute(
         """
         SELECT player_id
         FROM scores
-        WHERE mode = ? AND score > 0
+        WHERE mode = ? AND difficulty = ? AND score > 0
         ORDER BY score DESC, wave_reached DESC, timestamp_ms ASC
         """,
-        (mode,),
+        (mode, difficulty),
     ).fetchall()
     for idx, row in enumerate(rows, start=1):
         if row["player_id"] == player_id:
@@ -205,12 +286,16 @@ class LeaderboardHandler(BaseHTTPRequestHandler):
             if mode_arg is not None and mode_arg not in VALID_MODES:
                 self.send_json(400, {"ok": False, "error": "Invalid mode"})
                 return
+            diff_arg = qs.get("difficulty", [None])[0]
+            if diff_arg is not None and diff_arg not in VALID_DIFFICULTIES:
+                self.send_json(400, {"ok": False, "error": "Invalid difficulty"})
+                return
             try:
                 limit = int(qs.get("limit", [str(DEFAULT_LIMIT)])[0])
             except ValueError:
                 limit = DEFAULT_LIMIT
             limit = max(1, min(limit, MAX_LIMIT))
-            scores = query_scores_by_mode(mode_arg, limit)
+            scores = query_scores_by_mode(mode_arg, limit, difficulty_filter=diff_arg)
             self.send_json(200, {"ok": True, "serverTimeMs": now_ms(), "scores": scores})
             return
 
@@ -275,8 +360,8 @@ class LeaderboardHandler(BaseHTTPRequestHandler):
         updated = False
         with _db_lock:
             existing = _conn.execute(
-                "SELECT score, wave_reached FROM scores WHERE player_id = ? AND mode = ?",
-                (player_id, mode),
+                "SELECT score, wave_reached FROM scores WHERE player_id = ? AND mode = ? AND difficulty = ?",
+                (player_id, mode, difficulty),
             ).fetchone()
 
             if existing is None:
@@ -308,15 +393,14 @@ class LeaderboardHandler(BaseHTTPRequestHandler):
                     _conn.execute(
                         """
                         UPDATE scores
-                        SET pilot_name = ?, score = ?, difficulty = ?,
+                        SET pilot_name = ?, score = ?,
                             wave_reached = ?, sector_reached = ?, victory = ?,
                             timestamp_ms = ?, updated_at_ms = ?
-                        WHERE player_id = ? AND mode = ?
+                        WHERE player_id = ? AND mode = ? AND difficulty = ?
                         """,
                         (
                             pilot_name,
                             score,
-                            difficulty,
                             wave_reached,
                             sector_reached,
                             1 if victory else 0,
@@ -324,17 +408,18 @@ class LeaderboardHandler(BaseHTTPRequestHandler):
                             updated_at,
                             player_id,
                             mode,
+                            difficulty,
                         ),
                     )
                     updated = True
 
-            # Keep pilot nickname consistent across all modes for this player
+            # Keep pilot nickname consistent across all modes and difficulties for this player
             _conn.execute(
                 "UPDATE scores SET pilot_name = ?, updated_at_ms = ? WHERE player_id = ?",
                 (pilot_name, updated_at, player_id),
             )
             _conn.commit()
-            rank = compute_rank_locked(player_id, mode)
+            rank = compute_rank_locked(player_id, mode, difficulty)
 
         scores = query_scores_by_mode(None, DEFAULT_LIMIT)
         self.send_json(200, {"ok": True, "updated": updated, "rank": rank, "scores": scores})

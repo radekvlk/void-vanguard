@@ -29,50 +29,87 @@ object LeaderboardLogic {
         return cleaned.ifEmpty { "ACE" }
     }
 
-    fun entriesForMode(all: List<HighScoreEntry>, mode: GameMode): List<HighScoreEntry> {
+    fun entriesForMode(
+        all: List<HighScoreEntry>,
+        mode: GameMode,
+        difficulty: DifficultyLevel? = null
+    ): List<HighScoreEntry> {
+        val limit = if (difficulty == null) {
+            MAX_ENTRIES_PER_MODE * DifficultyLevel.entries.size
+        } else {
+            MAX_ENTRIES_PER_MODE
+        }
         return all.asSequence()
-            .filter { it.mode == mode && it.score > 0 }
+            .filter { it.mode == mode && it.score > 0 && (difficulty == null || it.difficulty == difficulty) }
             .sortedWith(
                 compareByDescending<HighScoreEntry> { it.score }
                     .thenByDescending { it.waveReached }
                     .thenBy { it.timestampMs }
             )
-            .take(MAX_ENTRIES_PER_MODE)
+            .take(limit)
             .toList()
     }
 
-    fun qualifies(all: List<HighScoreEntry>, mode: GameMode, score: Int): Boolean {
+    fun qualifies(
+        all: List<HighScoreEntry>,
+        mode: GameMode,
+        score: Int,
+        difficulty: DifficultyLevel? = null
+    ): Boolean {
         if (score <= 0) return false
-        val current = entriesForMode(all, mode)
+        val current = entriesForMode(all, mode, difficulty)
         if (current.size < MAX_ENTRIES_PER_MODE) return true
         return score > current.last().score
     }
 
-    fun predictedRank(all: List<HighScoreEntry>, mode: GameMode, score: Int): Int? {
-        if (!qualifies(all, mode, score)) return null
-        val current = entriesForMode(all, mode)
+    fun predictedRank(
+        all: List<HighScoreEntry>,
+        mode: GameMode,
+        score: Int,
+        difficulty: DifficultyLevel? = null
+    ): Int? {
+        if (!qualifies(all, mode, score, difficulty)) return null
+        val current = entriesForMode(all, mode, difficulty)
         val betterCount = current.count { it.score >= score }
         return (betterCount + 1).coerceIn(1, MAX_ENTRIES_PER_MODE)
     }
 
-    fun isNewTopRecord(all: List<HighScoreEntry>, mode: GameMode, score: Int): Boolean {
+    fun isNewTopRecord(
+        all: List<HighScoreEntry>,
+        mode: GameMode,
+        score: Int,
+        difficulty: DifficultyLevel? = null
+    ): Boolean {
         if (score <= 0) return false
-        val top = entriesForMode(all, mode).firstOrNull()?.score ?: 0
+        val top = entriesForMode(all, mode, difficulty).firstOrNull()?.score ?: 0
         return score > top
     }
 
     fun insertEntry(all: List<HighScoreEntry>, entry: HighScoreEntry): List<HighScoreEntry> {
         val normalized = entry.copy(pilotName = sanitizePilotName(entry.pilotName))
-        val others = all.filter { it.mode != normalized.mode }
-        val updatedMode = entriesForMode(
-            all.filter { it.mode == normalized.mode && it.id != normalized.id } + normalized,
-            normalized.mode
+        val others = all.filterNot { it.mode == normalized.mode && it.difficulty == normalized.difficulty }
+        val updatedBucket = entriesForMode(
+            all.filter {
+                it.mode == normalized.mode &&
+                    it.difficulty == normalized.difficulty &&
+                    it.id != normalized.id
+            } + normalized,
+            normalized.mode,
+            normalized.difficulty
         )
-        return others + updatedMode
+        return others + updatedBucket
     }
 
-    fun clearMode(all: List<HighScoreEntry>, mode: GameMode): List<HighScoreEntry> {
-        return all.filter { it.mode != mode }
+    fun clearMode(
+        all: List<HighScoreEntry>,
+        mode: GameMode,
+        difficulty: DifficultyLevel? = null
+    ): List<HighScoreEntry> {
+        return if (difficulty == null) {
+            all.filter { it.mode != mode }
+        } else {
+            all.filterNot { it.mode == mode && it.difficulty == difficulty }
+        }
     }
 
     fun migrateLegacyBestScores(
@@ -215,7 +252,11 @@ object LeaderboardLogic {
             }.getOrNull()
             if (entry != null) parsed += entry
         }
-        return GameMode.entries.flatMap { mode -> entriesForMode(parsed, mode) }
+        return GameMode.entries.flatMap { mode ->
+            DifficultyLevel.entries.flatMap { difficulty ->
+                entriesForMode(parsed, mode, difficulty)
+            }
+        }
     }
 }
 
@@ -240,7 +281,9 @@ class SharedPreferencesLeaderboardRepository(context: Context) : LeaderboardStor
 
     fun saveAll(entries: List<HighScoreEntry>, commitSync: Boolean) {
         val normalized = GameMode.entries.flatMap { mode ->
-            LeaderboardLogic.entriesForMode(entries, mode)
+            DifficultyLevel.entries.flatMap { difficulty ->
+                LeaderboardLogic.entriesForMode(entries, mode, difficulty)
+            }
         }
         val editor = prefs.edit()
             .putString(KEY_ENTRIES, LeaderboardLogic.serialize(normalized))

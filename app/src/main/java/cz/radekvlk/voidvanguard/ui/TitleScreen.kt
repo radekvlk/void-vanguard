@@ -86,7 +86,7 @@ fun TitleScreen(
     onSelectDifficulty: (DifficultyLevel) -> Unit,
     onRefreshOnline: () -> Unit,
     onChangePilotName: (String) -> Unit,
-    onOpenLeaderboard: (GameMode) -> Unit,
+    onOpenLeaderboard: (GameMode, DifficultyLevel?) -> Unit,
     onOpenHangar: () -> Unit,
     onOpenSettings: () -> Unit,
     onCheckUpdates: (() -> Unit)? = null
@@ -94,6 +94,7 @@ fun TitleScreen(
     val colors = profile.selectedTheme.toVoidColors()
     var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
     var leaderboardTabMode by remember(initialMode) { mutableStateOf(initialMode) }
+    var leaderboardDifficultyFilter by remember { mutableStateOf<DifficultyLevel?>(null) }
     var leaderboardScopeOnline by remember { mutableStateOf(true) }
     var showPilotDialog by remember { mutableStateOf(false) }
     var selectedSector by remember(profile.highestUnlockedSector) {
@@ -162,12 +163,14 @@ fun TitleScreen(
                         onlineStatus = onlineStatus,
                         showOnline = leaderboardScopeOnline,
                         activeTab = leaderboardTabMode,
+                        activeDifficulty = leaderboardDifficultyFilter,
                         colors = colors,
                         isWide = true,
                         onToggleScope = { leaderboardScopeOnline = it },
                         onRefreshOnline = onRefreshOnline,
                         onSelectTab = { leaderboardTabMode = it },
-                        onOpenFullHallOfFame = { onOpenLeaderboard(leaderboardTabMode) },
+                        onSelectDifficultyFilter = { leaderboardDifficultyFilter = it },
+                        onOpenFullHallOfFame = { onOpenLeaderboard(leaderboardTabMode, leaderboardDifficultyFilter) },
                         modifier = Modifier
                             .weight(0.45f)
                             .fillMaxHeight(0.92f)
@@ -208,12 +211,14 @@ fun TitleScreen(
                         onlineStatus = onlineStatus,
                         showOnline = leaderboardScopeOnline,
                         activeTab = leaderboardTabMode,
+                        activeDifficulty = leaderboardDifficultyFilter,
                         colors = colors,
                         isWide = false,
                         onToggleScope = { leaderboardScopeOnline = it },
                         onRefreshOnline = onRefreshOnline,
                         onSelectTab = { leaderboardTabMode = it },
-                        onOpenFullHallOfFame = { onOpenLeaderboard(leaderboardTabMode) },
+                        onSelectDifficultyFilter = { leaderboardDifficultyFilter = it },
+                        onOpenFullHallOfFame = { onOpenLeaderboard(leaderboardTabMode, leaderboardDifficultyFilter) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -716,6 +721,58 @@ internal fun difficultyBadgeColor(difficulty: DifficultyLevel): Color = when (di
 }
 
 @Composable
+internal fun DifficultyFilterBar(
+    selected: DifficultyLevel?,
+    onSelect: (DifficultyLevel?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val options: List<Pair<DifficultyLevel?, String>> = listOf(
+        null to "ALL",
+        DifficultyLevel.EASY to DifficultyLevel.EASY.displayName,
+        DifficultyLevel.NORMAL to DifficultyLevel.NORMAL.displayName,
+        DifficultyLevel.HARD to DifficultyLevel.HARD.displayName
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x66070D12))
+            .border(1.dp, Color(0x337AA0B8), RoundedCornerShape(50))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        for ((diff, label) in options) {
+            val active = selected == diff
+            val accent = if (diff == null) Color(0xFFFFD65A) else difficultyBadgeColor(diff)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (active) accent.copy(alpha = 0.22f) else Color.Transparent)
+                    .then(
+                        if (active) Modifier.border(1.dp, accent, RoundedCornerShape(50))
+                        else Modifier
+                    )
+                    .clickable { onSelect(diff) }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = if (active) accent else Color(0xFF8AA2B2),
+                    fontSize = 9.sp,
+                    fontWeight = if (active) FontWeight.Black else FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun TitleLeaderboardCard(
     entries: List<HighScoreEntry>,
     onlineEntries: Map<GameMode, List<OnlineScoreEntry>>,
@@ -723,17 +780,22 @@ private fun TitleLeaderboardCard(
     onlineStatus: OnlineSyncStatus,
     showOnline: Boolean,
     activeTab: GameMode,
+    activeDifficulty: DifficultyLevel?,
     colors: VoidColors,
     isWide: Boolean,
     onToggleScope: (Boolean) -> Unit,
     onRefreshOnline: () -> Unit,
     onSelectTab: (GameMode) -> Unit,
+    onSelectDifficultyFilter: (DifficultyLevel?) -> Unit,
     onOpenFullHallOfFame: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tabRows = remember(entries, onlineEntries, activeTab, showOnline, currentPlayerId) {
+    val tabRows = remember(entries, onlineEntries, activeTab, activeDifficulty, showOnline, currentPlayerId) {
         if (showOnline) {
-            onlineEntries[activeTab].orEmpty().take(6).map { e ->
+            val filtered = onlineEntries[activeTab].orEmpty().let { list ->
+                if (activeDifficulty == null) list else list.filter { it.difficulty == activeDifficulty }
+            }
+            filtered.take(6).map { e ->
                 val tag = if (e.mode == GameMode.CLASSIC_1978) {
                     "W${e.waveReached}"
                 } else {
@@ -748,7 +810,7 @@ private fun TitleLeaderboardCard(
                 )
             }
         } else {
-            LeaderboardLogic.entriesForMode(entries, activeTab).take(6).map { e ->
+            LeaderboardLogic.entriesForMode(entries, activeTab, activeDifficulty).take(6).map { e ->
                 val tag = if (e.mode == GameMode.CLASSIC_1978) {
                     "W${e.waveReached}"
                 } else {
@@ -932,7 +994,14 @@ private fun TitleLeaderboardCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        DifficultyFilterBar(
+            selected = activeDifficulty,
+            onSelect = onSelectDifficultyFilter
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
 
         val bodyContent: @Composable () -> Unit = {
             if (tabRows.isEmpty()) {
@@ -942,10 +1011,11 @@ private fun TitleLeaderboardCard(
                     showOnline -> "NO ONLINE RECORDS YET"
                     else -> "NO RECORDS YET"
                 }
+                val diffHint = if (activeDifficulty != null) " (${activeDifficulty.displayName})" else ""
                 val emptySub = if (showOnline) {
-                    "SET YOUR PILOT NAME & PLAY ${activeTab.title}"
+                    "SET YOUR PILOT NAME & PLAY ${activeTab.title}$diffHint"
                 } else {
-                    "PLAY ${activeTab.title} TO CLAIM #1"
+                    "PLAY ${activeTab.title}$diffHint TO CLAIM #1"
                 }
                 Box(
                     modifier = Modifier

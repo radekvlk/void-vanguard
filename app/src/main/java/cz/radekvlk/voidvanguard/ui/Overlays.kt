@@ -125,15 +125,21 @@ fun GamePhaseOverlay(
     }
 
     val isEndPhase = hud.phase == GamePhase.GAME_OVER || hud.phase == GamePhase.VICTORY
-    val qualifiesLocal = isEndPhase && LeaderboardLogic.qualifies(leaderboardEntries, hud.mode, hud.score)
+    val qualifiesLocal = isEndPhase && LeaderboardLogic.qualifies(leaderboardEntries, hud.mode, hud.score, hud.difficulty)
     val canSaveScore = isEndPhase && hud.score > 0
-    val predictedRank = if (qualifiesLocal) LeaderboardLogic.predictedRank(leaderboardEntries, hud.mode, hud.score) else null
-    var pilotInput by remember(hud.phase, hud.score) { mutableStateOf(profile.lastPilotName) }
-    val topOnlineEntries = remember(onlineEntries, hud.mode) {
-        onlineEntries[hud.mode].orEmpty().take(5)
+    val predictedRank = if (qualifiesLocal) {
+        LeaderboardLogic.predictedRank(leaderboardEntries, hud.mode, hud.score, hud.difficulty)
+    } else {
+        null
     }
-    val topLocalEntries = remember(leaderboardEntries, hud.mode) {
-        LeaderboardLogic.entriesForMode(leaderboardEntries, hud.mode).take(5)
+    var pilotInput by remember(hud.phase, hud.score) { mutableStateOf(profile.lastPilotName) }
+    val topOnlineEntries = remember(onlineEntries, hud.mode, hud.difficulty) {
+        onlineEntries[hud.mode].orEmpty()
+            .filter { it.difficulty == hud.difficulty }
+            .take(5)
+    }
+    val topLocalEntries = remember(leaderboardEntries, hud.mode, hud.difficulty) {
+        LeaderboardLogic.entriesForMode(leaderboardEntries, hud.mode, hud.difficulty).take(5)
     }
 
     val ensureSavedThen: (() -> Unit) -> Unit = { action ->
@@ -207,7 +213,7 @@ fun GamePhaseOverlay(
                         !hasSavedHighScore && predictedRank != null -> "TOP 10 RECORD #$predictedRank • SYNC ONLINE"
                         !hasSavedHighScore -> "SUBMIT SCORE TO SHARED BOARD"
                         onlineStatus == OnlineSyncStatus.SYNCING -> "SYNCING SCORE ONLINE..."
-                        lastOnlineRank != null -> "★ SAVED • SHARED ONLINE RANK #$lastOnlineRank ★"
+                        lastOnlineRank != null -> "★ SAVED • ${hud.difficulty.displayName} RANK #$lastOnlineRank ★"
                         onlineStatus == OnlineSyncStatus.OFFLINE -> "SAVED LOCALLY • WILL SYNC ONLINE"
                         else -> "★ SCORE SAVED & SYNCED ★"
                     }
@@ -309,7 +315,11 @@ fun GamePhaseOverlay(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = if (showingOnline) "SHARED ${hud.mode.title} TOP 5" else "${hud.mode.title} TOP 5",
+                            text = if (showingOnline) {
+                                "SHARED ${hud.mode.title} • ${hud.difficulty.displayName} TOP 5"
+                            } else {
+                                "${hud.mode.title} • ${hud.difficulty.displayName} TOP 5"
+                            },
                             color = colors.primary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

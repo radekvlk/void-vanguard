@@ -37,7 +37,10 @@ data class OnlineLeaderboardSnapshot(
     val entriesByMode: Map<GameMode, List<OnlineScoreEntry>> = emptyMap(),
     val fetchedAtMs: Long = 0L
 ) {
-    fun entriesFor(mode: GameMode): List<OnlineScoreEntry> = entriesByMode[mode].orEmpty()
+    fun entriesFor(mode: GameMode, difficulty: DifficultyLevel? = null): List<OnlineScoreEntry> {
+        val base = entriesByMode[mode].orEmpty()
+        return if (difficulty == null) base else base.filter { it.difficulty == difficulty }
+    }
 }
 
 data class OnlineSubmitResult(
@@ -55,7 +58,7 @@ enum class OnlineSyncStatus {
 
 object OnlineLeaderboardProtocol {
     const val DEFAULT_BASE_URL = "https://voidvanguard.129-159-199-51.sslip.io"
-    const val MAX_ONLINE_ENTRIES_PER_MODE = 50
+    const val MAX_ONLINE_ENTRIES_PER_MODE = 150
     private val PLAYER_ID_REGEX = Regex("^[A-Za-z0-9_-]{8,64}$")
 
     fun isValidPlayerId(raw: String): Boolean = PLAYER_ID_REGEX.matches(raw)
@@ -157,7 +160,9 @@ object OnlineLeaderboardProtocol {
                 if (row.playerId == cleanId) row.copy(pilotName = cleanName) else row
             }
             if (mode == entry.mode) {
-                val existing = renamed.firstOrNull { it.playerId == cleanId }
+                val existing = renamed.firstOrNull {
+                    it.playerId == cleanId && it.difficulty == entry.difficulty
+                }
                 val shouldReplace = existing == null ||
                     entry.score > existing.score ||
                     (entry.score == existing.score && cleanWave > existing.waveReached)
@@ -173,7 +178,11 @@ object OnlineLeaderboardProtocol {
                         victory = entry.victory,
                         timestampMs = entry.timestampMs
                     )
-                    sortAndLimit(renamed.filterNot { it.playerId == cleanId } + candidate)
+                    sortAndLimit(
+                        renamed.filterNot {
+                            it.playerId == cleanId && it.difficulty == entry.difficulty
+                        } + candidate
+                    )
                 } else {
                     sortAndLimit(renamed)
                 }
@@ -202,7 +211,7 @@ object OnlineLeaderboardProtocol {
     }
 
     /**
-     * Returns local top entries per mode that beat the player's current record in [serverSnapshot].
+     * Returns local top entries per (mode, difficulty) that beat the player's record in [serverSnapshot].
      */
     fun findHigherLocalEntriesToSync(
         localEntries: List<HighScoreEntry>,
@@ -214,13 +223,18 @@ object OnlineLeaderboardProtocol {
         val cleanName = LeaderboardLogic.sanitizePilotName(pilotName)
         val toSync = mutableListOf<HighScoreEntry>()
         for (mode in GameMode.entries) {
-            val bestLocal = LeaderboardLogic.entriesForMode(localEntries, mode).firstOrNull() ?: continue
-            val existingOnline = serverSnapshot.entriesFor(mode).firstOrNull { it.playerId == cleanId }
-            if (existingOnline == null ||
-                bestLocal.score > existingOnline.score ||
-                (bestLocal.score == existingOnline.score && bestLocal.waveReached > existingOnline.waveReached)
-            ) {
-                toSync += bestLocal.copy(pilotName = cleanName)
+            for (difficulty in DifficultyLevel.entries) {
+                val bestLocal = LeaderboardLogic.entriesForMode(localEntries, mode, difficulty).firstOrNull()
+                    ?: continue
+                val existingOnline = serverSnapshot.entriesFor(mode).firstOrNull {
+                    it.playerId == cleanId && it.difficulty == difficulty
+                }
+                if (existingOnline == null ||
+                    bestLocal.score > existingOnline.score ||
+                    (bestLocal.score == existingOnline.score && bestLocal.waveReached > existingOnline.waveReached)
+                ) {
+                    toSync += bestLocal.copy(pilotName = cleanName)
+                }
             }
         }
         return toSync
@@ -444,12 +458,18 @@ class SharedPreferencesOnlineLeaderboardCache(context: Context) {
     }
 
     fun enqueuePendingSubmission(entry: HighScoreEntry, commitSync: Boolean = false) {
-        val current = loadPendingSubmissions().filterNot { it.mode == entry.mode && it.score <= entry.score }
-        val existingSameMode = current.firstOrNull { it.mode == entry.mode }
-        if (existingSameMode != null && existingSameMode.score > entry.score) {
+        val current = loadPendingSubmissions().filterNot {
+            it.mode == entry.mode && it.difficulty == entry.difficulty && it.score <= entry.score
+        }
+        val existingSameBucket = current.firstOrNull {
+            it.mode == entry.mode && it.difficulty == entry.difficulty
+        }
+        if (existingSameBucket != null && existingSameBucket.score > entry.score) {
             return
         }
-        val updated = current.filterNot { it.mode == entry.mode } + entry
+        val updated = current.filterNot {
+            it.mode == entry.mode && it.difficulty == entry.difficulty
+        } + entry
         val editor = prefs.edit()
             .putString(KEY_PENDING_SUBMISSIONS, LeaderboardLogic.serialize(updated))
         if (commitSync) {
@@ -459,9 +479,11 @@ class SharedPreferencesOnlineLeaderboardCache(context: Context) {
         }
     }
 
-    fun removePendingSubmission(mode: GameMode, submittedScore: Int) {
+    fun removePendingSubmission(mode: GameMode, difficulty: DifficultyLevel, submittedScore: Int) {
         val current = loadPendingSubmissions()
-        val remaining = current.filterNot { it.mode == mode && it.score <= submittedScore }
+        val remaining = current.filterNot {
+            it.mode == mode && it.difficulty == difficulty && it.score <= submittedScore
+        }
         prefs.edit()
             .putString(KEY_PENDING_SUBMISSIONS, LeaderboardLogic.serialize(remaining))
             .apply()

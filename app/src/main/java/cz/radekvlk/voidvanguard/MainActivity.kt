@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import cz.radekvlk.voidvanguard.engine.GameEngine
 import cz.radekvlk.voidvanguard.haptics.HapticController
+import cz.radekvlk.voidvanguard.model.DifficultyLevel
 import cz.radekvlk.voidvanguard.model.GameMode
 import cz.radekvlk.voidvanguard.model.GamePhase
 import cz.radekvlk.voidvanguard.ui.CockpitGameScreen
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
             var lastOnlineRank by remember { mutableStateOf<Int?>(null) }
             var screen by remember { mutableStateOf(AppScreen.TITLE) }
             var leaderboardInitialMode by remember { mutableStateOf(GameMode.CLASSIC_1978) }
+            var leaderboardInitialDifficulty by remember { mutableStateOf<DifficultyLevel?>(null) }
             var hasSavedHighScore by remember { mutableStateOf(false) }
             var savedHighScoreId by remember { mutableStateOf<Long?>(null) }
             var currentRunEntryId by remember { mutableStateOf(0L) }
@@ -190,7 +192,7 @@ class MainActivity : ComponentActivity() {
                         for (item in pending) {
                             val res = onlineClient.submitScore(playerId, item)
                             if (res.isSuccess) {
-                                onlineCache.removePendingSubmission(item.mode, item.score)
+                                onlineCache.removePendingSubmission(item.mode, item.difficulty, item.score)
                                 latestSnap = res.getOrNull()?.snapshot
                             }
                         }
@@ -232,18 +234,20 @@ class MainActivity : ComponentActivity() {
                         // Keep profile best scores & unlocked Campaign sector in sync with server record
                         var syncedProfile = profile
                         for (mode in GameMode.entries) {
-                            val mine = snap.entriesFor(mode).firstOrNull { it.playerId == playerId }
-                            if (mine != null) {
-                                if (mine.score > syncedProfile.bestScoreFor(mode)) {
-                                    syncedProfile = when (mode) {
-                                        GameMode.CLASSIC_1978 -> syncedProfile.copy(classicBestScore = mine.score)
-                                        GameMode.CAMPAIGN -> syncedProfile.copy(campaignBestScore = mine.score)
-                                        GameMode.ENDLESS -> syncedProfile.copy(endlessBestScore = mine.score)
-                                    }
+                            val myEntries = snap.entriesFor(mode).filter { it.playerId == playerId }
+                            val maxServerScore = myEntries.maxOfOrNull { it.score } ?: 0
+                            if (maxServerScore > syncedProfile.bestScoreFor(mode)) {
+                                syncedProfile = when (mode) {
+                                    GameMode.CLASSIC_1978 -> syncedProfile.copy(classicBestScore = maxServerScore)
+                                    GameMode.CAMPAIGN -> syncedProfile.copy(campaignBestScore = maxServerScore)
+                                    GameMode.ENDLESS -> syncedProfile.copy(endlessBestScore = maxServerScore)
                                 }
-                                if (mode == GameMode.CAMPAIGN && mine.sectorReached > syncedProfile.highestUnlockedSector) {
+                            }
+                            if (mode == GameMode.CAMPAIGN) {
+                                val maxServerSector = myEntries.maxOfOrNull { it.sectorReached } ?: 1
+                                if (maxServerSector > syncedProfile.highestUnlockedSector) {
                                     syncedProfile = syncedProfile.copy(
-                                        highestUnlockedSector = mine.sectorReached.coerceIn(1, 999)
+                                        highestUnlockedSector = maxServerSector.coerceIn(1, 999)
                                     )
                                 }
                             }
@@ -276,7 +280,7 @@ class MainActivity : ComponentActivity() {
                         onlineClient.submitScore(playerId, entry)
                     }
                     res.onSuccess { submitResult ->
-                        onlineCache.removePendingSubmission(entry.mode, entry.score)
+                        onlineCache.removePendingSubmission(entry.mode, entry.difficulty, entry.score)
                         val remainingPending = onlineCache.loadPendingSubmissions()
                         val merged = OnlineLeaderboardProtocol.applyPendingOptimistic(
                             snapshot = submitResult.snapshot,
@@ -296,24 +300,30 @@ class MainActivity : ComponentActivity() {
             val updatePilotNickname: (String) -> Unit = { rawName ->
                 val sanitized = LeaderboardLogic.sanitizePilotName(rawName)
                 updateProfile(profile.copy(lastPilotName = sanitized, hasCustomPilotName = true))
+                val localEntriesSnapshot = leaderboardEntries
                 coroutineScope.launch {
                     onlineStatus = OnlineSyncStatus.SYNCING
                     val res = withContext(Dispatchers.IO) {
                         val renamedRes = onlineClient.renamePilot(playerId, sanitized)
-                        var snap = renamedRes.getOrNull()
-                        if (snap != null) {
-                            for (mode in GameMode.entries) {
-                                val bestLocal = LeaderboardLogic.entriesForMode(leaderboardEntries, mode).firstOrNull()
-                                val existingOnline = snap!!.entriesFor(mode).firstOrNull { it.playerId == playerId }
-                                if (bestLocal != null && (existingOnline == null || bestLocal.score > existingOnline.score)) {
-                                    val synced = onlineClient.submitScore(playerId, bestLocal.copy(pilotName = sanitized))
-                                    if (synced.isSuccess) {
-                                        snap = synced.getOrNull()?.snapshot ?: snap
-                                    }
+                        val baseSnap = renamedRes.getOrNull()
+                        if (baseSnap != null) {
+                            var currentSnap: OnlineLeaderboardSnapshot = baseSnap
+                            val higherLocals = OnlineLeaderboardProtocol.findHigherLocalEntriesToSync(
+                                localEntries = localEntriesSnapshot,
+                                serverSnapshot = currentSnap,
+                                playerId = playerId,
+                                pilotName = sanitized
+                            )
+                            for (localEntry in higherLocals) {
+                                val synced = onlineClient.submitScore(playerId, localEntry)
+                                if (synced.isSuccess) {
+                                    currentSnap = synced.getOrNull()?.snapshot ?: currentSnap
                                 }
                             }
+                            Result.success(currentSnap)
+                        } else {
+                            renamedRes
                         }
-                        if (snap != null) Result.success(snap!!) else renamedRes
                     }
                     res.onSuccess { snap ->
                         onlineSnapshot = snap
@@ -334,10 +344,18 @@ class MainActivity : ComponentActivity() {
                 lastSavedRunScore = 0
                 lastSavedPilotName = null
                 bankedRunStarCores = 0
-                topRecordAtRunStart = LeaderboardLogic.entriesForMode(leaderboardEntries, mode).firstOrNull()?.score ?: 0
+                val localBestForDiff = LeaderboardLogic.entriesForMode(
+                    leaderboardEntries,
+                    mode,
+                    profile.difficulty
+                ).firstOrNull()?.score ?: 0
+                val onlineBestForDiff = onlineSnapshot.entriesFor(mode, profile.difficulty)
+                    .firstOrNull { it.playerId == playerId }?.score ?: 0
+                val bestForDifficulty = maxOf(localBestForDiff, onlineBestForDiff)
+                topRecordAtRunStart = bestForDifficulty
                 lastOnlineRank = null
                 audioEngine.stopUfoLoop()
-                gameEngine.startRun(mode, sector, profile)
+                gameEngine.startRun(mode, sector, profile, bestScoreOverride = bestForDifficulty)
                 gamePhase = gameEngine.phase
                 screen = AppScreen.PLAYING
             }
@@ -394,7 +412,7 @@ class MainActivity : ComponentActivity() {
                                 timestampMs = now
                             )
                             val alreadyInLocal = leaderboardEntries.any { it.id == currentRunEntryId }
-                            if (alreadyInLocal || LeaderboardLogic.qualifies(leaderboardEntries, mode, score)) {
+                            if (alreadyInLocal || LeaderboardLogic.qualifies(leaderboardEntries, mode, score, profile.difficulty)) {
                                 val updatedList = LeaderboardLogic.insertEntry(leaderboardEntries, entry)
                                 leaderboardEntries = updatedList
                                 leaderboardRepo.saveAll(updatedList, commitSync = commitSync)
@@ -471,8 +489,9 @@ class MainActivity : ComponentActivity() {
                             onSelectDifficulty = { diff -> updateProfile(profile.copy(difficulty = diff)) },
                             onRefreshOnline = refreshOnlineLeaderboard,
                             onChangePilotName = updatePilotNickname,
-                            onOpenLeaderboard = { activeMode ->
+                            onOpenLeaderboard = { activeMode, activeDiff ->
                                 leaderboardInitialMode = activeMode
+                                leaderboardInitialDifficulty = activeDiff
                                 screen = AppScreen.LEADERBOARD
                             },
                             onOpenHangar = { screen = AppScreen.HANGAR },
@@ -500,11 +519,12 @@ class MainActivity : ComponentActivity() {
                             onlineStatus = onlineStatus,
                             profile = profile,
                             initialMode = leaderboardInitialMode,
+                            initialDifficulty = leaderboardInitialDifficulty,
                             foldInfo = foldInfo,
                             onRefreshOnline = refreshOnlineLeaderboard,
                             onChangePilotName = updatePilotNickname,
-                            onClearMode = { modeToClear ->
-                                val nextList = LeaderboardLogic.clearMode(leaderboardEntries, modeToClear)
+                            onClearMode = { modeToClear, diffToClear ->
+                                val nextList = LeaderboardLogic.clearMode(leaderboardEntries, modeToClear, diffToClear)
                                 leaderboardEntries = nextList
                                 leaderboardRepo.saveAll(nextList)
                             },
@@ -546,6 +566,7 @@ class MainActivity : ComponentActivity() {
                             onOpenLeaderboard = {
                                 persistCurrentRunIfNeeded()
                                 leaderboardInitialMode = gameEngine.mode
+                                leaderboardInitialDifficulty = gameEngine.profile.difficulty
                                 screen = AppScreen.LEADERBOARD
                             },
                             onContinueEndless = {

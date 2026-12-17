@@ -21,8 +21,8 @@ android {
         applicationId = "cz.radekvlk.voidvanguard"
         minSdk = 29
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.6.5"
+        versionCode = 25
+        versionName = "1.6.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
